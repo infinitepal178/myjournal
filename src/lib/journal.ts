@@ -1,21 +1,26 @@
 // The journal: reads and writes entries in the data repo.
 
 import { DATA_README, DEFAULT_CONFIG, parseConfig, serializeConfig, type JournalConfig } from './config';
-import { localTimestamp } from './dates';
+import { dateKey, localTimestamp } from './dates';
 import {
   CONFIG_PATH,
   INDEX_PATH,
   classifyPath,
   gratitudePath,
+  jotsPath,
   lifePath,
   parseGratitude,
+  parseJots,
   parseLife,
   parseWeekly,
   serializeGratitude,
+  serializeJots,
   serializeLife,
   serializeWeekly,
   weeklyPath,
+  type DayKind,
   type Gratitude,
+  type Jot,
   type Life,
   type Weekly,
 } from './entries';
@@ -42,10 +47,11 @@ export class ConflictError extends Error {
 
 export interface Overview {
   files: Set<string>;
-  /** Days with a gratitude or life entry. */
+  /** Days with any entry: gratitude, life check-in or jots. */
   written: Set<string>;
   gratitudeDays: Set<string>;
   lifeDays: Set<string>;
+  jotDays: Set<string>;
   weeklies: Set<string>;
   index: JournalIndex;
   config: JournalConfig;
@@ -56,6 +62,7 @@ export interface DayData {
   date: string;
   gratitude: Gratitude | null;
   life: Life | null;
+  jots: Jot[];
   /** File contents as loaded, used to detect edits made elsewhere. */
   raw: { gratitude: string | null; life: string | null };
 }
@@ -68,18 +75,21 @@ export interface WeeklyData {
 export function overviewFrom(files: string[], index: JournalIndex, config: JournalConfig, followUps: FollowUpFile = emptyFollowUps()): Overview {
   const gratitudeDays = new Set<string>();
   const lifeDays = new Set<string>();
+  const jotDays = new Set<string>();
   const weeklies = new Set<string>();
+  const byKind: Record<DayKind, Set<string>> = { gratitude: gratitudeDays, life: lifeDays, jots: jotDays };
   for (const p of files) {
     const c = classifyPath(p);
     if (!c) continue;
     if (c.kind === 'weekly') weeklies.add(c.week);
-    else (c.kind === 'gratitude' ? gratitudeDays : lifeDays).add(c.date);
+    else byKind[c.kind].add(c.date);
   }
   return {
     files: new Set(files),
-    written: new Set([...gratitudeDays, ...lifeDays]),
+    written: new Set([...gratitudeDays, ...lifeDays, ...jotDays]),
     gratitudeDays,
     lifeDays,
+    jotDays,
     weeklies,
     index,
     config,
@@ -103,7 +113,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
 
 const followUpFiles = (f: FollowUpFile): FileChange[] => [
   { path: FOLLOWUPS_PATH, content: serializeFollowUps(f) },
-  { path: FOLLOWUPS_MD_PATH, content: renderFollowUpsMd(f) },
+  { path: FOLLOWUPS_MD_PATH, content: renderFollowUpsMd(f, dateKey()) },
 ];
 
 export class Journal {
@@ -141,13 +151,37 @@ export class Journal {
   }
 
   async loadDay(date: string): Promise<DayData> {
-    const [g, l] = await Promise.all([this.gh.readFile(gratitudePath(date), this.branch), this.gh.readFile(lifePath(date), this.branch)]);
+    const [g, l, j] = await Promise.all([
+      this.gh.readFile(gratitudePath(date), this.branch),
+      this.gh.readFile(lifePath(date), this.branch),
+      this.gh.readFile(jotsPath(date), this.branch),
+    ]);
     return {
       date,
       gratitude: g === null ? null : parseGratitude(g, date),
       life: l === null ? null : parseLife(l, date),
+      jots: j === null ? [] : parseJots(j),
       raw: { gratitude: g, life: l },
     };
+  }
+
+  /**
+   * Add a jot (free writing) to a day. Jots are appended to the latest file,
+   * so jotting from two devices never overwrites anything.
+   */
+  async saveJot(date: string, text: string, time: string): Promise<{ jots: Jot[]; index: JournalIndex }> {
+    let jots: Jot[] = [];
+    let index = emptyIndex();
+    await this.gh.commit(this.branch, `jot: ${date} ${time}`, async (head) => {
+      const current = await this.gh.readFile(jotsPath(date), head);
+      jots = [...(current ? parseJots(current) : []), { time, text: text.trim() }];
+      index = withDay(parseIndex(await this.gh.readFile(INDEX_PATH, head)), date, { jots }, localTimestamp());
+      return [
+        { path: jotsPath(date), content: serializeJots(date, jots) },
+        { path: INDEX_PATH, content: serializeIndex(index) },
+      ];
+    });
+    return { jots, index };
   }
 
   /**
@@ -200,6 +234,7 @@ export class Journal {
         date,
         gratitude: gratitude ?? loaded.gratitude,
         life: life ?? loaded.life,
+        jots: loaded.jots,
         raw: { gratitude: gText, life: lText },
       },
       index,
@@ -254,15 +289,15 @@ export class Journal {
   }
 
   private async buildIndex(files: string[]): Promise<JournalIndex> {
-    const days = files.map(classifyPath).filter((c): c is { kind: 'gratitude' | 'life'; date: string } => !!c && c.kind !== 'weekly');
-    const parsed = await mapLimit(days, 6, async (c) => {
-      const text = await this.gh.readFile(c.kind === 'gratitude' ? gratitudePath(c.date) : lifePath(c.date), this.branch);
-      return { c, text };
-    });
+    const days = files.map(classifyPath).filter((c): c is { kind: DayKind; date: string } => !!c && c.kind !== 'weekly');
+    const pathOf = { gratitude: gratitudePath, life: lifePath, jots: jotsPath };
+    const parsed = await mapLimit(days, 6, async (c) => ({ c, text: await this.gh.readFile(pathOf[c.kind](c.date), this.branch) }));
     let index = emptyIndex();
     for (const { c, text } of parsed) {
       if (text === null) continue;
-      index = withDay(index, c.date, c.kind === 'gratitude' ? { gratitude: parseGratitude(text, c.date) } : { life: parseLife(text, c.date) });
+      const part =
+        c.kind === 'gratitude' ? { gratitude: parseGratitude(text, c.date) } : c.kind === 'life' ? { life: parseLife(text, c.date) } : { jots: parseJots(text) };
+      index = withDay(index, c.date, part);
     }
     return { ...index, updated: localTimestamp() };
   }

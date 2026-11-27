@@ -3,7 +3,7 @@
 // It can always be rebuilt from the Markdown files (Settings → Rebuild).
 
 import { addDays, weekRange } from './dates';
-import type { Gratitude, Life, Score, Scores } from './entries';
+import type { Gratitude, Jot, Life, Score, Scores } from './entries';
 
 export interface DaySummary {
   gratitude?: string[];
@@ -12,6 +12,8 @@ export interface DaySummary {
   scores?: Scores;
   people?: string[];
   tags?: string[];
+  /** First part of each jot, for search. */
+  jots?: string[];
 }
 
 export interface JournalIndex {
@@ -39,7 +41,7 @@ export function serializeIndex(index: JournalIndex): string {
 }
 
 /** Merge one day's entries into the index. Parts left undefined are kept as they were. */
-export function withDay(index: JournalIndex, date: string, parts: { gratitude?: Gratitude; life?: Life }, updated?: string): JournalIndex {
+export function withDay(index: JournalIndex, date: string, parts: { gratitude?: Gratitude; life?: Life; jots?: Jot[] }, updated?: string): JournalIndex {
   const prev = index.days[date] ?? {};
   const next: DaySummary = { ...prev };
   if (parts.gratitude) {
@@ -53,6 +55,7 @@ export function withDay(index: JournalIndex, date: string, parts: { gratitude?: 
     next.people = parts.life.people;
     next.tags = Array.from(new Set([...parts.life.tags, ...(parts.gratitude?.tags ?? [])]));
   }
+  if (parts.jots) next.jots = parts.jots.map((j) => j.text.replace(/\s+/g, ' ').slice(0, 280));
   return { ...index, updated: updated ?? index.updated, days: { ...index.days, [date]: next } };
 }
 
@@ -126,7 +129,8 @@ export function searchIndex(index: JournalIndex, query: string): { date: string;
     const hit =
       s.gratitude?.find((g) => g.toLowerCase().includes(q)) ??
       s.people?.find((p) => p.toLowerCase().includes(q)) ??
-      s.tags?.map((t) => `#${t}`).find((t) => t.toLowerCase().includes(q));
+      s.tags?.map((t) => `#${t}`).find((t) => t.toLowerCase().includes(q)) ??
+      s.jots?.find((j) => j.toLowerCase().includes(q));
     if (hit) out.push({ date, match: hit });
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));

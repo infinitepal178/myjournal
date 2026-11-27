@@ -194,8 +194,8 @@ try {
   await page.goto(URL + '#today');
   await page.reload(); // a fresh open, like coming back the next day
   await page.waitForSelector('text=A follow-up is due');
-  check(await page.isVisible('nav .badge'), 'Today tab shows a dot');
-  await page.click('.followup:has-text("Call Priya about the trip") button.chip:has-text("Done")');
+  check(await page.isVisible('nav .badge'), 'Commitments tab shows a dot');
+  await page.click('.followup:has-text("Call Priya about the trip") button.chip:has-text("Full")');
   await page.fill('textarea[aria-label^="What happened"]', 'Called her, trip is on for December.');
   await shot(page, '16-followup-due');
   await page.click('button:has-text("Save follow-ups")');
@@ -222,12 +222,73 @@ try {
   const snoozed = JSON.parse(fake.file('.journal/followups.json')).items.find((f) => f.id === 'due-2');
   check(snoozed?.status === 'open' && snoozed.due > today && snoozed.snoozed === 1, `"Not yet" moves it later (now ${snoozed?.due})`);
 
-  console.log('Follow-ups screen');
-  await page.goto(URL + '#followups');
-  await page.waitForSelector('text=Coming up');
-  check(await page.isVisible('text=Plan a weekend trip with Priya'), 'lists coming-up follow-ups');
-  check(await page.isVisible('text=Called her, trip is on for December.'), 'shows what happened with closed ones');
-  await shot(page, '17-followups');
+  console.log('Commitments tab (habit board)');
+  const fuFile = () => JSON.parse(fake.file('.journal/followups.json')).items;
+  await page.click('nav a:has-text("Commitments")');
+  await page.waitForSelector("text=What I said I'd do");
+  check(await page.isVisible('.commit >> text=Plan a weekend trip with Priya'), 'lists one-time commitments in the next 15 days');
+  await page.click('summary:has-text("Closed")');
+  check(await page.isVisible('text=Called her, trip is on for December.'), 'closed list shows what happened');
+  // A one-time commitment becomes a daily one with "Keep reminding me".
+  await page.click('.commit-head:has-text("Go to bed by 11")');
+  await page.click('.commit button.chip:has-text("Partial")');
+  await page.click('button.chip:has-text("Keep reminding me")');
+  await page.click('button.chip:has-text("Every day")');
+  await page.click('button:has-text("Save 1 change")');
+  await page.waitForSelector('text=Saved 1 change');
+  const bed = fuFile().find((f) => f.id === 'due-2');
+  check(bed?.repeat?.every === 1 && bed.log?.[today]?.a === 'partial' && bed.status === 'open', '"Keep reminding me" turns it into a daily commitment');
+  check(await page.isVisible('.habit >> text=Go to bed by 11'), 'it moves to the habit board');
+  // Tap today's square: partial → none.
+  await page.click('.habit:has-text("Go to bed by 11") .cell.is-today');
+  check(await page.isVisible('.habit:has-text("Go to bed by 11") .cell.is-today.c-none'), 'tapping a square cycles Full → Partial → None');
+  // Add a repeating commitment.
+  await page.click('button:has-text("+ New commitment")');
+  await page.fill('#commit-text', 'Walk 20 minutes');
+  await page.click('[aria-label="Kind"] button:has-text("Repeating")');
+  await page.click('[aria-label="How often?"] button:has-text("Every day")');
+  await page.click('.card button:has-text("Add")');
+  await page.click('.habit:has-text("Walk 20 minutes") .cell.is-today');
+  await shot(page, '17-commitments');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/17-commitments-viewport.png` });
+  const fab = await page.locator('.fab').boundingBox();
+  const saveBtn = await page.locator('.save-bar .btn.primary').boundingBox();
+  const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  check(fab && saveBtn && !overlaps(fab, saveBtn), '+ Jot does not cover the Save button');
+  await page.click('button:has-text("Save 2 changes")');
+  await page.waitForSelector('text=Saved 2 changes');
+  const walk = fuFile().find((f) => f.text === 'Walk 20 minutes');
+  check(walk?.repeat?.every === 1 && walk.log?.[today]?.a === 'full', 'new daily commitment saved with today marked Full');
+  check(fuFile().find((f) => f.id === 'due-2')?.log?.[today]?.a === 'none', 'grid change saved');
+  check((fake.file('followups.md') ?? '').includes('## Repeating\n\n- Go to bed by 11'), 'followups.md lists repeating commitments');
+  // Mark one as a habit.
+  await page.click('.habit-name:has-text("Walk 20 minutes")');
+  await page.click("button:has-text(\"It's a habit now\")");
+  await page.click('button:has-text("Save 1 change")');
+  await page.waitForSelector('text=Saved 1 change');
+  check(fuFile().find((f) => f.text === 'Walk 20 minutes')?.status === 'habit', '"It\'s a habit now" closes it');
+  await shot(page, '18-commitments-after');
+
+  console.log('Jot');
+  await page.click('.fab');
+  await page.fill('#jot-text', 'Traffic was awful, but I finished the audiobook.');
+  await page.click('[aria-label="Close and keep this text"]');
+  await page.click('.fab');
+  check((await page.inputValue('#jot-text')) === 'Traffic was awful, but I finished the audiobook.', 'unsaved jot is kept when closed');
+  await shot(page, '19-jot');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/19-jot-viewport.png` });
+  await page.click('button:has-text("Save jot")');
+  await page.waitForSelector('text=Jot saved');
+  const jotFile = fake.paths().find((p) => p.endsWith('/jots.md'));
+  check(!!jotFile && fake.file(jotFile).includes('Traffic was awful, but I finished the audiobook.'), 'jot saved to jots.md');
+  await page.click('nav a:has-text("History")');
+  await page.waitForSelector('.entry');
+  await page.click('.cal button.today');
+  await page.click('.entry button.chip:has-text("Jots")');
+  check(await page.isVisible('.entry >> text=Traffic was awful'), 'History shows the jot');
+  await page.fill('#search', 'audiobook');
+  check(await page.isVisible('.results >> text=finished the audiobook'), 'search finds jots');
+  await page.fill('#search', '');
 
   console.log('Settings');
   await page.click('nav a:has-text("Settings")');

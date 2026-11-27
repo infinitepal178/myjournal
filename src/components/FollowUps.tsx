@@ -1,47 +1,101 @@
-// Shared follow-up controls: answering ones that are due, and adding new ones.
+// Shared commitment controls: answering ones that are due, and adding new ones.
 
 import { useState } from 'react';
 import { formatDay } from '../lib/dates';
 import {
+  REPEAT_CHOICES,
   WHEN_LABEL,
   calendarLink,
   describeDue,
   detectPeople,
   dueDate,
+  effectiveDue,
   newFollowUp,
+  repeatLabel,
+  type Answer,
+  type Choice,
   type FollowUp,
   type When,
 } from '../lib/followups';
 
-export type Choice = 'done' | 'partly' | 'not-done' | 'later' | 'dropped';
+export { applyAnswers, type Answer } from '../lib/followups';
 
-export interface Answer {
-  choice: Choice;
-  outcome: string;
-  later?: When;
-}
-
-const CHOICES: { id: Choice; label: string }[] = [
-  { id: 'done', label: 'Done' },
-  { id: 'partly', label: 'Partly' },
-  { id: 'not-done', label: "Didn't" },
+const ONE_TIME: { id: Choice; label: string }[] = [
+  { id: 'full', label: 'Full' },
+  { id: 'partial', label: 'Partial' },
+  { id: 'none', label: 'None' },
   { id: 'later', label: 'Not yet' },
   { id: 'dropped', label: 'Drop it' },
 ];
 
-/** Turn answers into updated follow-ups ready to save. */
-export function applyAnswers(items: FollowUp[], answers: Record<string, Answer>, today: string): FollowUp[] {
-  const out: FollowUp[] = [];
-  for (const item of items) {
-    const a = answers[item.id];
-    if (!a) continue;
-    if (a.choice === 'later') {
-      out.push({ ...item, due: dueDate(today, a.later ?? 'tomorrow'), snoozed: (item.snoozed ?? 0) + 1 });
-    } else {
-      out.push({ ...item, status: a.choice, outcome: a.outcome.trim() || undefined, closed: today });
-    }
-  }
-  return out;
+const REPEATING: { id: Choice; label: string }[] = [
+  { id: 'full', label: 'Full' },
+  { id: 'partial', label: 'Partial' },
+  { id: 'none', label: 'None' },
+  { id: 'habit-formed', label: "It's a habit now ✓" },
+];
+
+const isAdherence = (c?: Choice) => c === 'full' || c === 'partial' || c === 'none';
+
+/** How one commitment went: adherence, a note, and what happens next. */
+export function AnswerControls({ item, answer, onChange }: { item: FollowUp; answer?: Answer; onChange: (a: Answer | null) => void }) {
+  const a = answer;
+  const choices = item.repeat ? REPEATING : ONE_TIME;
+  const pick = (c: Choice) =>
+    onChange(a?.choice === c ? null : { choice: c, outcome: a?.outcome ?? '', later: c === 'later' ? (a?.later ?? 'tomorrow') : undefined, keep: a?.keep });
+  return (
+    <>
+      <div className="chips" role="group" aria-label={`How much did you stick to "${item.text}"?`}>
+        {choices.map((c) => (
+          <button key={c.id} type="button" className={`chip adh-${c.id}`} aria-pressed={a?.choice === c.id} onClick={() => pick(c.id)}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {a && (isAdherence(a.choice) || a.choice === 'habit-formed') && (
+        <textarea
+          className="textarea"
+          style={{ minHeight: 64 }}
+          aria-label={`What happened with "${item.text}"?`}
+          placeholder={a.choice === 'none' ? 'What got in the way? (optional)' : 'What did you do? (optional)'}
+          value={a.outcome}
+          onChange={(e) => onChange({ ...a, outcome: e.target.value })}
+        />
+      )}
+      {a && isAdherence(a.choice) && !item.repeat && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="tiny muted">Then</span>
+          <div className="chips" role="group" aria-label="Then">
+            <button type="button" className="chip" aria-pressed={!a.keep} onClick={() => onChange({ ...a, keep: undefined })}>
+              Resolve: it was a one-off
+            </button>
+            <button type="button" className="chip" aria-pressed={!!a.keep} onClick={() => onChange({ ...a, keep: a.keep ?? 1 })}>
+              Keep reminding me
+            </button>
+          </div>
+          {a.keep && (
+            <div className="chips" role="group" aria-label="How often?">
+              {REPEAT_CHOICES.map((n) => (
+                <button key={n} type="button" className="chip" aria-pressed={a.keep === n} onClick={() => onChange({ ...a, keep: n })}>
+                  {repeatLabel(n)}
+                </button>
+              ))}
+            </div>
+          )}
+          {a.keep && <span className="tiny muted">It moves to your habit board until you mark it a habit.</span>}
+        </div>
+      )}
+      {a?.choice === 'later' && (
+        <div className="chips" role="group" aria-label="Ask me again">
+          {(['tomorrow', 'this-week', 'next-week'] as When[]).map((w) => (
+            <button key={w} type="button" className="chip" aria-pressed={a.later === w} onClick={() => onChange({ ...a, later: w })}>
+              Ask {WHEN_LABEL[w].toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 export function FollowUpReview({
@@ -64,46 +118,18 @@ export function FollowUpReview({
   return (
     <div className="stack">
       {items.map((f) => {
-        const a = answers[f.id];
+        const due = effectiveDue(f, today);
         return (
           <div className="card followup" key={f.id}>
-            <div className="fu-text">{f.text}</div>
+            <div className="fu-text">
+              {f.text}
+              {f.repeat && <span className="tag-repeat">↻ {repeatLabel(f.repeat.every).toLowerCase()}</span>}
+            </div>
             <div className="tiny muted">
-              You said this on {formatDay(f.created)}
-              {f.people.length ? ` · ${f.people.join(', ')}` : ''} · {f.due < today ? `was due ${describeDue(f.due, today)}` : `due ${describeDue(f.due, today)}`}
+              {f.repeat ? `Since ${formatDay(f.repeat.start)}` : `You said this on ${formatDay(f.created)}`}
+              {f.people.length ? ` · ${f.people.join(', ')}` : ''} · {due < today ? `was due ${describeDue(due, today)}` : `due ${describeDue(due, today)}`}
             </div>
-            <div className="chips" role="group" aria-label={`How did "${f.text}" go?`}>
-              {CHOICES.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={a?.choice === c.id}
-                  onClick={() => set(f.id, a?.choice === c.id ? null : { choice: c.id, outcome: a?.outcome ?? '', later: c.id === 'later' ? (a?.later ?? 'tomorrow') : undefined })}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-            {a && (a.choice === 'done' || a.choice === 'partly' || a.choice === 'not-done') && (
-              <textarea
-                className="textarea"
-                style={{ minHeight: 70 }}
-                aria-label={`What happened with "${f.text}"?`}
-                placeholder={a.choice === 'not-done' ? 'What got in the way? (optional)' : 'What did you do? (optional)'}
-                value={a.outcome}
-                onChange={(e) => set(f.id, { ...a, outcome: e.target.value })}
-              />
-            )}
-            {a?.choice === 'later' && (
-              <div className="chips" role="group" aria-label="Ask me again">
-                {(['tomorrow', 'this-week', 'next-week'] as When[]).map((w) => (
-                  <button key={w} type="button" className="chip" aria-pressed={a.later === w} onClick={() => set(f.id, { ...a, later: w })}>
-                    Ask {WHEN_LABEL[w].toLowerCase()}
-                  </button>
-                ))}
-              </div>
-            )}
+            <AnswerControls item={f} answer={answers[f.id]} onChange={(a) => set(f.id, a)} />
           </div>
         );
       })}
@@ -193,9 +219,9 @@ export function AddFollowUp({
   );
 }
 
-export function CalendarLink({ f }: { f: FollowUp }) {
+export function CalendarLink({ f, today }: { f: FollowUp; today?: string }) {
   return (
-    <a className="tiny muted" href={calendarLink(f)} target="_blank" rel="noreferrer noopener">
+    <a className="tiny muted" href={calendarLink(f, today)} target="_blank" rel="noreferrer noopener">
       Add to Google Calendar ↗
     </a>
   );

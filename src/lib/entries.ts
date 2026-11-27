@@ -65,19 +65,22 @@ export interface Weekly {
 export const dayDir = (date: string) => `daily/${date.slice(0, 4)}/${date.slice(5, 7)}/${date}`;
 export const gratitudePath = (date: string) => `${dayDir(date)}/gratitude.md`;
 export const lifePath = (date: string) => `${dayDir(date)}/life.md`;
+export const jotsPath = (date: string) => `${dayDir(date)}/jots.md`;
 export const weeklyPath = (week: string) => `checkins/weekly/${week.slice(0, 4)}/${week}.md`;
 export const CONFIG_PATH = '.journal/config.json';
 export const INDEX_PATH = '.journal/index.json';
 
-const DAILY_RE = /^daily\/\d{4}\/\d{2}\/(\d{4}-\d{2}-\d{2})\/(gratitude|life)\.md$/;
+const DAILY_RE = /^daily\/\d{4}\/\d{2}\/(\d{4}-\d{2}-\d{2})\/(gratitude|life|jots)\.md$/;
 const WEEKLY_RE = /^checkins\/weekly\/\d{4}\/(\d{4}-W\d{2})\.md$/;
 
+export type DayKind = 'gratitude' | 'life' | 'jots';
+
 export function classifyPath(path: string):
-  | { kind: 'gratitude' | 'life'; date: string }
+  | { kind: DayKind; date: string }
   | { kind: 'weekly'; week: string }
   | null {
   const d = DAILY_RE.exec(path);
-  if (d) return { kind: d[2] as 'gratitude' | 'life', date: d[1] };
+  if (d) return { kind: d[2] as DayKind, date: d[1] };
   const w = WEEKLY_RE.exec(path);
   if (w) return { kind: 'weekly', week: w[1] };
   return null;
@@ -244,6 +247,43 @@ export function parseWeekly(md: string, week: string): Weekly {
     created: str(data.created),
     updated: str(data.updated),
   };
+}
+
+// ---------- jots.md (free writing, several per day) ----------
+
+export interface Jot {
+  /** Local time, "HH:MM". */
+  time: string;
+  text: string;
+}
+
+const JOT_HEADING = /^## +(\d{1,2}:\d{2})\s*$/;
+
+export function serializeJots(date: string, jots: Jot[]): string {
+  const fm = frontmatter({ type: 'jots', date, count: jots.length });
+  // A line starting with "## " inside a jot would look like a new jot, so escape it.
+  const body = jots.map((j) => `## ${j.time}\n${j.text.trim().replace(/^## /gm, '\\## ')}`).join('\n\n');
+  return `${fm}# Jots · ${formatShort(date)}\n${body ? `\n${body}\n` : ''}`;
+}
+
+export function parseJots(md: string): Jot[] {
+  const { body } = splitFrontmatter(md);
+  const out: Jot[] = [];
+  let current: Jot | null = null;
+  const lines: string[] = [];
+  const flush = () => {
+    if (current) out.push({ ...current, text: lines.join('\n').trim().replace(/^\\## /gm, '## ') });
+    lines.length = 0;
+  };
+  for (const line of body.split('\n')) {
+    const m = JOT_HEADING.exec(line);
+    if (m) {
+      flush();
+      current = { time: m[1].padStart(5, '0'), text: '' };
+    } else if (current) lines.push(line);
+  }
+  flush();
+  return out.filter((j) => j.text);
 }
 
 // ---------- empty values ----------

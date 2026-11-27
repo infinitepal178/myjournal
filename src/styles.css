@@ -14,6 +14,7 @@
   --gratitude: #c98f22;
   --life: #4f6fc4;
   --checkin: #3f9068;
+  --jot: #8a5cc2;
   --danger: #b4412f;
   --danger-soft: #f8e5e1;
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
@@ -36,6 +37,7 @@
     --gratitude: #e0ad4c;
     --life: #8ea4f2;
     --checkin: #6dc199;
+    --jot: #b79be6;
     --danger: #f08a77;
     --danger-soft: #3a211c;
     color-scheme: dark;
@@ -255,3 +257,76 @@ details li { margin-bottom: 6px; }
 .status { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 999px; background: var(--soft); white-space: nowrap; }
 .status-done { color: var(--checkin); }
 .status-not-done, .status-dropped { color: var(--mute); }
+
+/* ---------- commitments: habit board ---------- */
+.dot-j { background: var(--jot); }
+.legend i.dot-j { background: var(--jot); }
+.tabbar a { min-width: 0; }
+@media (max-width: 420px) { .tabbar a { font-size: 10.5px; letter-spacing: -0.01em; } }
+.stat-late strong { color: var(--danger); }
+.commit { padding: 0; overflow: hidden; }
+.commit.overdue { border-color: var(--danger); }
+.commit-head {
+  width: 100%; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 14px 16px;
+  text-align: left; cursor: pointer; font: inherit; color: inherit;
+}
+.commit-text { flex: 1; min-width: 0; font-weight: 600; }
+.commit-body { padding: 0 16px 16px; }
+.pending-note { padding: 0 16px 12px 50px; margin-top: -6px; }
+.due { font: 12px var(--mono); color: var(--mute); white-space: nowrap; }
+.due.late { color: var(--danger); font-weight: 600; }
+.tick { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line); flex: none; }
+.tick-full { background: var(--ink); border-color: var(--ink); }
+.tick-partial { background: linear-gradient(90deg, var(--ink) 50%, transparent 50%); border-color: var(--ink); }
+.tick-none, .tick-dropped { border-color: var(--danger); }
+.tick-later { border-style: dashed; border-color: var(--ink); }
+.tag-repeat { font: 600 11px var(--mono); color: var(--accent); margin-left: 8px; white-space: nowrap; }
+
+.habit-board { display: flex; flex-direction: column; gap: 14px; }
+.hg-row { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 3px; }
+.hg-head span { text-align: center; font: 10px/1.25 var(--mono); color: var(--mute); }
+.hg-head span.is-today { color: var(--accent); font-weight: 700; }
+.habit { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--soft); }
+.habit-name { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 1px; font: inherit; color: inherit; }
+.habit-body { padding-top: 6px; }
+.cell {
+  display: block; aspect-ratio: 1 / 1; max-width: 100%; border-radius: 5px; border: 1.5px solid var(--line);
+  background: var(--card); padding: 0; cursor: pointer; position: relative;
+}
+.cell.off { border: 0; background: none; cursor: default; }
+.cell.off::after { content: ""; position: absolute; inset: 45% 45%; border-radius: 50%; background: var(--line); }
+.cell.c-full { background: var(--ink); border-color: var(--ink); }
+.cell.c-partial { background: linear-gradient(135deg, var(--ink) 50%, var(--card) 50%); border-color: var(--ink); }
+.cell.c-none { border-color: var(--danger); background: var(--danger-soft); }
+.cell.c-empty { border-style: dashed; border-color: var(--mute); }
+.cell.c-future { opacity: 0.45; cursor: default; }
+.cell.is-today { outline: 2px solid var(--accent); outline-offset: 1px; }
+.legend .cell { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; cursor: default; }
+.closed-item { padding-bottom: 10px; border-bottom: 1px solid var(--soft); }
+.status-habit { color: var(--checkin); }
+.save-bar { z-index: 15; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: 12px; }
+@media (min-width: 900px) { .save-bar { bottom: 0; } }
+
+/* ---------- jot ---------- */
+.fab {
+  position: fixed; z-index: 25; right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 14px);
+  height: 46px; padding: 0 18px; border-radius: 23px; border: 0; cursor: pointer;
+  background: var(--ink); color: var(--on-ink); font: 700 15px var(--font);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+@media (min-width: 900px) { .fab { bottom: 24px; right: max(24px, calc((100vw - 1080px) / 2 + 16px)); } }
+.jot-sheet {
+  position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(16px, env(safe-area-inset-left, 0px));
+}
+.jot-top, .jot-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 720px; width: 100%; margin: 0 auto; }
+.jot-text {
+  flex: 1; width: 100%; max-width: 720px; margin: 8px auto 12px; resize: none; border: 0; outline: none; background: transparent;
+  font: 18px/1.6 var(--font); color: var(--ink);
+}
+/* Room to scroll past the + Jot button, and lift it above a save bar. */
+.shell { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 84px); }
+@media (min-width: 900px) { .shell { padding-bottom: 96px; } }
+body:has(.save-bar) .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 86px); }
+@media (min-width: 900px) { body:has(.save-bar) .fab { bottom: 92px; } }

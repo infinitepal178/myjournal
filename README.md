@@ -6,7 +6,8 @@ A phone-first journal with a daily **gratitude** entry and a **life check-in** (
 - **History:** a month calendar with an entry viewer beside it, plus streaks and search (prototype A).
 - **Check-in:** your week's scores and gratitude lines next to five reflection prompts (prototype A).
 
-- **Follow-ups:** when you say you'll do something, the app asks how it went on that day. This covers your "tomorrow" line, the next-week plans in the weekly check-in, and any reminder you add while writing. Due ones show on Today (a dot on the tab) and at the start of your next check-in. See them all from History → Follow-ups, and add them to Google Calendar if you want a phone reminder.
+- **Commitments:** when you say you'll do something, the app asks how it went on that day. This covers your "tomorrow" line, the next-week plans in the weekly check-in, reminders you add while writing, and anything you add on the Commitments tab. Answer each one Full, Partial or None, then either **resolve** it (a one-off) or **keep reminding me** every day, every 2 days or every week until you mark it a habit. The Commitments tab is a habit board: unresolved and next-15-day one-time items on top, and a 15-day grid for repeating ones where you tap a square to mark that day. Due ones also show on Today and at the start of your next check-in, and each has an "Add to Google Calendar" link.
+- **Jot:** a **+ Jot** button on every screen opens a blank page for quick, unstructured writing. Several jots a day are fine; each is saved with its time in that day's `jots.md`, shows in History, and is searchable.
 - **Prompts:** the third gratitude question and one deeper weekly question rotate daily and weekly from a built-in library of about 65 prompts (`src/lib/prompts.ts`), mixed with your own from `.journal/config.json`. Tap ↻ for a different one.
 
 Background: [PLAN.md](PLAN.md) and the clickable wireframes in [`prototypes/`](prototypes/index.html).
@@ -18,10 +19,11 @@ Your entries live in a **separate private repo** (e.g. `myjournal-data`). The ap
 ```
 daily/2026/11/2026-11-18/gratitude.md
 daily/2026/11/2026-11-18/life.md
+daily/2026/11/2026-11-18/jots.md      free writing, one section per jot
 checkins/weekly/2026/2026-W47.md
 .journal/config.json      your prompts (edit on GitHub to change them)
 .journal/index.json       summary for streaks, search and the weekly view
-followups.md              things you said you'd do, and what happened (readable)
+followups.md              commitments: repeating, open and closed (readable)
 .journal/followups.json   the same follow-ups, as data for the app
 ```
 
@@ -81,7 +83,8 @@ Code map:
 | `src/lib/github.ts` | GitHub API client; one commit per save using the Git Data API |
 | `src/lib/journal.ts` | Load/save days and check-ins, first-run setup, conflict detection |
 | `src/lib/prompts.ts` | Built-in prompt library and the daily/weekly rotation |
-| `src/lib/followups.ts` | Follow-up data, due dates, `followups.md` |
+| `src/lib/followups.ts` | Commitments: one-time and repeating, answers, schedule, `followups.md` |
 | `src/lib/journalIndex.ts` | Streaks, weekly summary and search over `.journal/index.json` |
-| `src/screens/` | Connect, Today, History, Check-in, Settings |
+| `src/screens/` | Connect, Today, History, Commitments, Check-in, Settings |
+| `src/components/Jot.tsx` | The + Jot button and its writing screen |
 | `tests/fake-github.mjs` | In-memory GitHub used by both test suites |

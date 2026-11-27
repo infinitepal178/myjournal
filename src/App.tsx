@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Icon, Loading, Toast, type ToastState } from './components/ui';
 import { dateKey } from './lib/dates';
-import { gratitudePath, lifePath, weeklyPath } from './lib/entries';
+import { gratitudePath, jotsPath, lifePath, weeklyPath } from './lib/entries';
 import { dueFollowUps, type FollowUpFile } from './lib/followups';
 import { GitHub, GitHubError, explainError } from './lib/github';
 import { Journal, overviewFrom, type DayData, type Overview } from './lib/journal';
@@ -9,22 +9,25 @@ import type { JournalIndex } from './lib/journalIndex';
 import { clearDevice, loadSettings, type Settings as SettingsT } from './lib/store';
 import { Checkin } from './screens/Checkin';
 import { Connect } from './screens/Connect';
-import { FollowUps } from './screens/FollowUps';
+import { Commitments } from './screens/Commitments';
+import { JotButton } from './components/Jot';
 import { History } from './screens/History';
 import { Settings } from './screens/Settings';
 import { Today } from './screens/Today';
 
-export type Tab = 'today' | 'history' | 'checkin' | 'settings' | 'followups';
+export type Tab = 'today' | 'history' | 'commitments' | 'checkin' | 'settings';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'today', label: 'Today' },
   { id: 'history', label: 'History' },
+  { id: 'commitments', label: 'Commitments' },
   { id: 'checkin', label: 'Check-in' },
   { id: 'settings', label: 'Settings' },
 ];
 
 const tabFromHash = (): Tab => {
   const h = location.hash.slice(1);
-  return h === 'followups' || TABS.some((t) => t.id === h) ? (h as Tab) : 'today';
+  if (h === 'followups') return 'commitments'; // old address
+  return TABS.some((t) => t.id === h) ? (h as Tab) : 'today';
 };
 
 const makeJournal = (s: SettingsT) => new Journal(new GitHub(s.owner, s.repo, s.token), s.branch, `https://github.com/${s.owner}/${s.repo}`);
@@ -94,6 +97,8 @@ export function App() {
       return overviewFrom(files, index, o.config, followUps ?? o.followUps);
     });
   const onFollowUps = (f: FollowUpFile) => setOverview((o) => o && { ...o, followUps: f });
+  const onJot = (date: string, _jots: unknown, index: JournalIndex) =>
+    setOverview((o) => o && overviewFrom([...o.files, jotsPath(date)], index, o.config, o.followUps));
   const dueCount = overview ? dueFollowUps(overview.followUps, dateKey()).length : 0;
 
   const nav = (
@@ -103,12 +108,12 @@ export function App() {
         <a
           key={t.id}
           href={`#${t.id}`}
-          aria-current={tab === t.id || (tab === 'followups' && t.id === 'history') ? 'page' : undefined}
+          aria-current={tab === t.id ? 'page' : undefined}
           onClick={() => window.scrollTo(0, 0)}
         >
           <span className="tab-icon">
-            <Icon name={t.id as 'today'} />
-            {t.id === 'today' && dueCount > 0 && <i className="badge" aria-label={`${dueCount} follow-ups due`} />}
+            <Icon name={t.id} />
+            {t.id === 'commitments' && dueCount > 0 && <i className="badge" aria-label={`${dueCount} commitments to answer`} />}
           </span>
           {t.label}
         </a>
@@ -157,7 +162,7 @@ export function App() {
         }}
       />
     );
-  else if (tab === 'followups') body = <FollowUps journal={journal} overview={overview} onSaved={onFollowUps} toast={setToast} />;
+  else if (tab === 'commitments') body = <Commitments journal={journal} overview={overview} onSaved={onFollowUps} toast={setToast} />;
   else if (tab === 'checkin')
     body = (
       <Checkin
@@ -185,6 +190,7 @@ export function App() {
       <main className="shell" style={focus ? { paddingBottom: 0 } : undefined}>
         {body}
       </main>
+      {overview && !focus && <JotButton journal={journal} onSaved={onJot} toast={setToast} />}
       <Toast toast={toast} onDone={clearToast} />
     </>
   );

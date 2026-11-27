@@ -101,6 +101,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="m8.5 12.2 2.4 2.4 4.8-5" />
     </>
   ),
+  commitments: (
+    <>
+      <path d="M5 21V4" />
+      <path d="M5 4h11l-2 4 2 4H5" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

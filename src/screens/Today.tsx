@@ -601,7 +601,7 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
       )}
 
       {upcomingFollowUps(overview.followUps, today).length > 0 && (
-        <a href="#followups" className="small muted">
+        <a href="#commitments" className="small muted">
           {upcomingFollowUps(overview.followUps, today).length} follow-up{upcomingFollowUps(overview.followUps, today).length === 1 ? '' : 's'} coming up, next{' '}
           {describeDue(upcomingFollowUps(overview.followUps, today)[0].due, today)} ›
         </a>

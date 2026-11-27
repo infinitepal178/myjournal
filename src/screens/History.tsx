@@ -8,7 +8,7 @@ import { explainError } from '../lib/github';
 import type { DayData, Journal, Overview } from '../lib/journal';
 import { searchIndex, streaks } from '../lib/journalIndex';
 
-type View = 'gratitude' | 'life' | 'raw';
+type View = 'gratitude' | 'life' | 'jots' | 'raw';
 
 export function History({ journal, overview, onEdit }: { journal: Journal; overview: Overview; onEdit: (date: string) => void }) {
   const today = dateKey();
@@ -29,13 +29,13 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
     const hit = cache.current.get(sel);
     const show = (d: DayData) => {
       setDay(d);
-      setView(d.gratitude || !d.life ? 'gratitude' : 'life');
+      setView(d.gratitude ? 'gratitude' : d.life ? 'life' : d.jots.length ? 'jots' : 'gratitude');
     };
     if (hit) show(hit);
     else {
       setDay(null);
       if (!overview.written.has(sel)) {
-        show({ date: sel, gratitude: null, life: null, raw: { gratitude: null, life: null } });
+        show({ date: sel, gratitude: null, life: null, jots: [], raw: { gratitude: null, life: null } });
         return;
       }
       journal
@@ -72,12 +72,7 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
     <div>
       <div className="page-head">
         <span className="kicker">History</span>
-        <div className="spread">
-          <h1 className="title">Every day you've written</h1>
-          <a href="#followups" className="btn sm">
-            Follow-ups{overview.followUps.items.some((f) => f.status === 'open') ? ` · ${overview.followUps.items.filter((f) => f.status === 'open').length}` : ''}
-          </a>
-        </div>
+        <h1 className="title">Every day you've written</h1>
       </div>
 
       <div className="stats">
@@ -128,6 +123,7 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
                   <span className="dots">
                     {overview.gratitudeDays.has(d) && <i className="dot-g" />}
                     {overview.lifeDays.has(d) && <i className="dot-l" />}
+                    {overview.jotDays.has(d) && <i className="dot-j" />}
                     {weekday(d) === 6 && overview.weeklies.has(isoWeek(d).id) && <i className="dot-c" />}
                   </span>
                 </button>
@@ -142,6 +138,10 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
             <span>
               <i className="dot-l" />
               life check-in
+            </span>
+            <span>
+              <i className="dot-j" />
+              jots
             </span>
             <span>
               <i className="dot-c" />
@@ -171,7 +171,7 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
         <div className="card stack entry" aria-live="polite">
           <div className="spread">
             <b>{formatShort(sel)}</b>
-            {day && (day.gratitude || day.life) && (
+            {day && (day.gratitude || day.life || day.jots.length > 0) && (
               <button className="btn sm" onClick={() => onEdit(sel)}>
                 Edit this day
               </button>
@@ -179,7 +179,7 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
           </div>
           {error && <div className="notice danger">{error}</div>}
           {!day && !error && <p className="muted small">Loading…</p>}
-          {day && !day.gratitude && !day.life && (
+          {day && !day.gratitude && !day.life && day.jots.length === 0 && (
             <div className="stack">
               <p className="muted" style={{ margin: 0 }}>
                 Nothing written {sel === today ? 'yet today' : 'on this day'}.
@@ -189,7 +189,7 @@ export function History({ journal, overview, onEdit }: { journal: Journal; overv
               </button>
             </div>
           )}
-          {day && (day.gratitude || day.life) && <DayView day={day} view={view} setView={setView} journal={journal} />}
+          {day && (day.gratitude || day.life || day.jots.length > 0) && <DayView day={day} view={view} setView={setView} journal={journal} />}
         </div>
       </div>
     </div>
@@ -202,11 +202,13 @@ function DayView({ day, view, setView, journal }: { day: DayData; view: View; se
   return (
     <>
       <div className="tabs" role="tablist">
-        {(['gratitude', 'life', 'raw'] as View[]).map((v) => (
-          <button key={v} role="tab" className="chip" aria-pressed={view === v} aria-selected={view === v} onClick={() => setView(v)}>
-            {v === 'gratitude' ? 'Gratitude' : v === 'life' ? 'Life' : 'Files'}
-          </button>
-        ))}
+        {(['gratitude', 'life', 'jots', 'raw'] as View[])
+          .filter((v) => v !== 'jots' || day.jots.length > 0)
+          .map((v) => (
+            <button key={v} role="tab" className="chip" aria-pressed={view === v} aria-selected={view === v} onClick={() => setView(v)}>
+              {v === 'gratitude' ? 'Gratitude' : v === 'life' ? 'Life' : v === 'jots' ? `Jots (${day.jots.length})` : 'Files'}
+            </button>
+          ))}
       </div>
 
       {view === 'gratitude' &&
@@ -277,6 +279,17 @@ function DayView({ day, view, setView, journal }: { day: DayData; view: View; se
           <p className="muted small">No life check-in this day.</p>
         ))}
 
+      {view === 'jots' && (
+        <div className="stack" style={{ gap: 14 }}>
+          {day.jots.map((j, i) => (
+            <div key={i}>
+              <span className="mono muted">{j.time}</span>
+              <p>{j.text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
       {view === 'raw' && (
         <div className="stack">
           {day.raw.gratitude !== null && (
@@ -294,7 +307,7 @@ function DayView({ day, view, setView, journal }: { day: DayData; view: View; se
         </div>
       )}
 
-      {view !== 'raw' && (view === 'life' ? day.life : day.gratitude) && (
+      {(view === 'gratitude' || view === 'life') && (view === 'life' ? day.life : day.gratitude) && (
         <div className="row">
           <ExternalLink href={journal.fileUrl(path)}>Open on GitHub ↗</ExternalLink>
           <ExternalLink href={journal.historyUrl(path)}>Earlier versions ↗</ExternalLink>

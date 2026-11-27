@@ -77,7 +77,7 @@ describe('follow-ups', () => {
     expect(back.items.find((x) => x.id === 'a')?.outcome).toBe('We planned the trip.');
     const md = renderFollowUpsMd(f);
     expect(md).toContain('- [ ] Gym 3x: ask on Sun 29 Nov 2026');
-    expect(md).toContain('- [x] Call Priya (with Priya): **Done** on Wed 18 Nov 2026. We planned the trip.');
+    expect(md).toContain('- [x] Call Priya (with Priya): **Full** on Wed 18 Nov 2026. We planned the trip.');
   });
   it('ignores a broken file instead of crashing', () => {
     expect(parseFollowUps('{not json').items).toEqual([]);
