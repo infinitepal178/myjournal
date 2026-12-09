@@ -4,7 +4,7 @@
 // Partial or None for that day. #commitments/review and #commitments/habits
 // open the review and the habit board (CommitmentBoard.tsx).
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnswerControls, CalendarLink, type Answer } from '../components/FollowUps';
 import type { Tab } from '../App';
 import type { ToastState } from '../components/ui';
@@ -97,7 +97,32 @@ function CommitmentList({ journal, overview, onSaved, toast, goTo }: Props) {
     const current = f.log?.[day]?.a;
     const nextA = CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length];
     edit(logDay(f, day, nextA ? { a: nextA, ...(f.log?.[day]?.note ? { note: f.log[day].note } : {}) } : null, today));
+    // Say exactly what the tap did (it's saved with the Save button).
+    toast({ text: `${f.text}: ${nextA ? ADHERENCE_LABEL[nextA] : 'cleared'} ${day === today ? 'today' : formatDay(day)}` });
   }
+
+  // The day rows scroll sideways together; they open with today in view.
+  const boardRef = useRef<HTMLDivElement>(null);
+  const syncing = useRef(false);
+  const onRowScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (syncing.current) return;
+    syncing.current = true;
+    const x = e.currentTarget.scrollLeft;
+    boardRef.current?.querySelectorAll<HTMLDivElement>('.hg-row').forEach((r) => {
+      if (r !== e.currentTarget) r.scrollLeft = x;
+    });
+    requestAnimationFrame(() => (syncing.current = false));
+  };
+  useEffect(() => {
+    const rows = boardRef.current?.querySelectorAll<HTMLDivElement>('.hg-row');
+    if (!rows?.length) return;
+    const head = rows[0];
+    const todayEl = head.querySelector<HTMLElement>('.is-today');
+    if (!todayEl) return;
+    // Today plus two days ahead at the right edge.
+    const x = Math.max(0, todayEl.offsetLeft - head.offsetLeft + todayEl.offsetWidth + 2 * 36 - head.clientWidth + 4);
+    rows.forEach((r) => (r.scrollLeft = x));
+  }, [repeating.length]);
 
   async function save() {
     setSaving(true);
@@ -227,8 +252,8 @@ function CommitmentList({ journal, overview, onSaved, toast, goTo }: Props) {
             Nothing repeating yet. Answer a commitment with "Keep reminding me", or add one below.
           </p>
         ) : (
-          <div className="card habit-board">
-            <div className="hg-row hg-head" aria-hidden="true">
+          <div className="card habit-board" ref={boardRef}>
+            <div className="hg-row hg-head" aria-hidden="true" onScroll={onRowScroll}>
               {gridDays.map((d) => (
                 <span key={d} className={d === today ? 'is-today' : undefined}>
                   {'MTWTFSS'[weekday(d)]}
@@ -248,7 +273,7 @@ function CommitmentList({ journal, overview, onSaved, toast, goTo }: Props) {
                       {repeatLabel(f.repeat!.every)} · {s.full}/{s.scheduled} full
                     </span>
                   </button>
-                  <div className="hg-row" role="group" aria-label={`${f.text}, last 7 days and next 7`}>
+                  <div className="hg-row" role="group" aria-label={`${f.text}, last 7 days and next 7`} onScroll={onRowScroll}>
                     {gridDays.map((d) => {
                       if (!isScheduled(f, d)) return <span key={d} className="cell off" aria-hidden="true" />;
                       const a = f.log?.[d]?.a;

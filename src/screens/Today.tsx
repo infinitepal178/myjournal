@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { AddFollowUp, CalendarLink, FollowUpReview, applyAnswers, type Answer } from '../components/FollowUps';
-import { MoodInput, ScaleInput, moodLabel, type ToastState } from '../components/ui';
+import { Icon, MoodInput, ScaleInput, moodLabel, type ToastState } from '../components/ui';
 import { addDays, dateKey, formatDay, formatShort, isoWeek, mondayOf, plural, weekday } from '../lib/dates';
 import { emptyLife, gratitudePath, lifePath, type LifeNotes, type Score, type Scores } from '../lib/entries';
 import { WHEN_LABEL, describeDue, detectPeople, dueDate, dueFollowUps, newFollowUp, upcomingFollowUps, type FollowUp, type FollowUpFile, type When } from '../lib/followups';
@@ -467,8 +467,11 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
   const checkinDue = weekday(today) >= 5 && !overview.weeklies.has(weekId);
 
   return (
-    <div className="narrow stack" style={{ gap: 16 }}>
-      <div className="page-head" style={{ marginBottom: 0 }}>
+    <div className="narrow stack" style={{ gap: 24 }}>
+      <a href="#settings" className="gear" aria-label="Settings">
+        <Icon name="settings" />
+      </a>
+      <div className="page-head" style={{ marginBottom: 0, paddingRight: 48 }}>
         <span className="kicker">
           {formatDay(date)}
           {isToday ? ' · today' : ''}
@@ -493,7 +496,7 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
             onClick={() => setDate(d)}
             aria-label={`${formatDay(d)}${overview.written.has(d) ? ', written' : ''}`}
           >
-            <i />
+            <i aria-hidden="true">{overview.written.has(d) ? '✓' : ''}</i>
             <span>{'MTWTFSS'[weekday(d)]}</span>
           </button>
         ))}

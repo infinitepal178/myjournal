@@ -21,13 +21,13 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'history', label: 'History' },
   { id: 'commitments', label: 'Commitments' },
   { id: 'checkin', label: 'Check-in' },
-  { id: 'settings', label: 'Settings' },
 ];
 
 const tabFromHash = (): Tab => {
   const h = location.hash.slice(1).split('/')[0];
   if (h === 'followups') return 'commitments'; // old address
-  return TABS.some((t) => t.id === h) ? (h as Tab) : 'today';
+  // Settings is reached from the gear on Today, not the tab bar.
+  return h === 'settings' || TABS.some((t) => t.id === h) ? (h as Tab) : 'today';
 };
 /** "#commitments/review" → "review" */
 const subFromHash = () => location.hash.slice(1).split('/').slice(1).join('/');

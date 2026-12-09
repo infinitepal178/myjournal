@@ -52,7 +52,8 @@ async function newPage(opts) {
 }
 
 async function shot(page, name) {
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  // Compare with the real screen width too: on a phone the browser zooms out to fit a page that is too wide.
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - Math.min(window.innerWidth, window.screen.width));
   check(over <= 0, `${name}: no sideways scrolling`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
@@ -293,6 +294,27 @@ try {
   check(fuFile().find((f) => f.text === 'Walk 20 minutes')?.status === 'habit', '"It\'s a habit now" closes it');
   await shot(page, '18-commitments-after');
 
+  console.log('Design review changes');
+  await page.goto(URL + '#today');
+  await page.waitForSelector('.week');
+  check((await page.textContent('.week .written i')) === '✓', 'written days show a tick');
+  const fabStyle = await page.$eval('.fab', (el) => {
+    const card = document.querySelector('.card');
+    return !!card && getComputedStyle(el).backgroundColor === getComputedStyle(card).backgroundColor && parseFloat(getComputedStyle(el).borderTopWidth) > 0;
+  });
+  check(fabStyle, '+ Jot is outlined, not a second solid button');
+  await page.goto(URL + '#checkin');
+  await page.waitForSelector('.save-bar');
+  check(/\d+ of \d+\s*answered/.test(await page.textContent('.save-bar')), 'check-in save bar shows how many are answered');
+  const ask = await page.$('.askrow');
+  const askBox = ask && (await ask.boundingBox());
+  check(!!askBox && askBox.height >= 44, `"Ask me" rows are at least 44px tall (${askBox?.height})`);
+  await page.goto(URL + '#commitments');
+  await page.waitForSelector('.habit-board');
+  const todayCell = await page.locator('.habit .cell.is-today').first().boundingBox();
+  check(!!todayCell && todayCell.width >= 44 && todayCell.height >= 44, `today's square is 44px (${todayCell?.width}×${todayCell?.height})`);
+  await shot(page, '17c-grid-after');
+
   console.log('Focus habits: choose, review, recycle');
   const fuJson = () => JSON.parse(fake.file('.journal/followups.json'));
   await page.goto(URL + '#commitments');
@@ -368,7 +390,9 @@ try {
   await page.fill('#search', '');
 
   console.log('Settings');
-  await page.click('nav a:has-text("Settings")');
+  check(!(await page.isVisible('nav a:has-text("Settings")')), 'Settings is not in the tab bar');
+  await page.goto(URL + '#today');
+  await page.click('a.gear[aria-label="Settings"]');
   await page.click('button:has-text("Rebuild from entries")');
   await page.waitForSelector('text=Index rebuilt from 1 day of entries');
   await shot(page, '11-settings');

@@ -303,7 +303,7 @@ export function Checkin({
                   </label>
                   <textarea id={`weekly-${i}`} className="textarea" style={{ minHeight: 90 }} value={a.answer} onChange={(e) => setAnswer(i, e.target.value)} />
                   {a.answer.trim() && (
-                    <label className="row tiny muted" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <label className="askrow">
                       <input
                         type="checkbox"
                         id={`weekly-remind-${i}`}
@@ -326,9 +326,16 @@ export function Checkin({
             })}
           {data && (
             <>
-              <button className="btn primary wide" disabled={saving} onClick={() => save()}>
-                {saving ? 'Saving…' : data.weekly ? 'Update check-in' : 'Save check-in'}
-              </button>
+              <div className="flow-foot save-bar">
+                <span className="tiny muted" style={{ flex: '0 0 auto', textAlign: 'center', lineHeight: 1.3 }}>
+                  {answers.filter((a) => a.answer.trim()).length} of {answers.length}
+                  <br />
+                  answered
+                </span>
+                <button className="btn primary" disabled={saving} onClick={() => save()}>
+                  {saving ? 'Saving…' : data.weekly ? 'Update check-in' : 'Save check-in'}
+                </button>
+              </div>
               <div className="row tiny muted">
                 <span>
                   Saves to <span className="path">{weeklyPath(week)}</span>
