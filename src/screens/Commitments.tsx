@@ -1,11 +1,15 @@
-// Commitments: Direction C, a habit board.
-// One-time commitments are a dated checklist (unresolved first, then the next
-// 15 days). Repeating ones sit in a 15-day grid: tap a square to mark Full,
-// Partial or None for that day.
+// Commitments: your focus habits on top, "Review N now" (one per screen), then
+// one-time commitments as a dated checklist (unresolved first, then the next
+// 15 days) and repeating ones in a 15-day grid: tap a square to mark Full,
+// Partial or None for that day. #commitments/review and #commitments/habits
+// open the review and the habit board (CommitmentBoard.tsx).
 
 import { useMemo, useState } from 'react';
 import { AnswerControls, CalendarLink, type Answer } from '../components/FollowUps';
+import type { Tab } from '../App';
 import type { ToastState } from '../components/ui';
+import { HabitBoard, HabitWidget, ReviewFlow } from './CommitmentBoard';
+import { keepNote } from '../lib/habitBoard';
 import { addDays, dateKey, formatDay, plural, weekday } from '../lib/dates';
 import {
   ADHERENCE_LABEL,
@@ -16,6 +20,7 @@ import {
   applyAnswer,
   describeDue,
   detectPeople,
+  dueFollowUps,
   dueDate,
   habitStats,
   isScheduled,
@@ -35,7 +40,23 @@ import { knownPeople } from '../lib/journalIndex';
 const HORIZON = 15;
 const CYCLE: (Adherence | undefined)[] = [undefined, 'full', 'partial', 'none'];
 
-export function Commitments({ journal, overview, onSaved, toast }: { journal: Journal; overview: Overview; onSaved: (f: FollowUpFile) => void; toast: (t: ToastState) => void }) {
+interface Props {
+  journal: Journal;
+  overview: Overview;
+  sub?: string;
+  onSaved: (f: FollowUpFile) => void;
+  toast: (t: ToastState) => void;
+  goTo: (t: Tab, sub?: string) => void;
+}
+
+export function Commitments(props: Props) {
+  const [mode, ...rest] = (props.sub ?? '').split('/');
+  if (mode === 'review') return <ReviewFlow {...props} only={rest.join('/') || undefined} />;
+  if (mode === 'habits') return <HabitBoard {...props} />;
+  return <CommitmentList {...props} />;
+}
+
+function CommitmentList({ journal, overview, onSaved, toast, goTo }: Props) {
   const today = dateKey();
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [edits, setEdits] = useState<Record<string, FollowUp>>({});
@@ -55,7 +76,10 @@ export function Commitments({ journal, overview, onSaved, toast }: { journal: Jo
   const unresolved = oneTime.filter((i) => i.due < today);
   const next = oneTime.filter((i) => i.due >= today && i.due <= horizonEnd);
   const later = oneTime.filter((i) => i.due > horizonEnd);
-  const repeating = items.filter((i) => i.status === 'open' && i.repeat).sort((a, b) => a.created.localeCompare(b.created));
+  const board = overview.followUps.habits;
+  const waiting = new Set(board?.queue ?? []);
+  const repeating = items.filter((i) => i.status === 'open' && i.repeat && !waiting.has(i.id)).sort((a, b) => a.created.localeCompare(b.created));
+  const dueNow = dueFollowUps(overview.followUps, today);
   const closed = items.filter((i) => i.status !== 'open').sort((a, b) => (b.closed ?? '').localeCompare(a.closed ?? ''));
   const pending = Object.keys(answers).length + Object.keys(edits).length;
   const gridDays = Array.from({ length: HORIZON }, (_, i) => addDays(today, i - 7));
@@ -126,7 +150,7 @@ export function Commitments({ journal, overview, onSaved, toast }: { journal: Jo
               Said on {formatDay(f.created)}
               {f.people.length ? ` · ${f.people.join(', ')}` : ''}
             </div>
-            <AnswerControls item={f} answer={a} onChange={(x) => answer(f.id, x)} />
+            <AnswerControls item={f} answer={a} keepNote={keepNote({ ...overview.followUps, items }, f.id)} onChange={(x) => answer(f.id, x)} />
             <CalendarLink f={f} today={today} />
           </div>
         )}
@@ -143,6 +167,20 @@ export function Commitments({ journal, overview, onSaved, toast }: { journal: Jo
           The next {HORIZON} days. Tap a commitment to answer it, or a square to mark a habit day.
         </p>
       </div>
+
+      <HabitWidget file={overview.followUps} goTo={goTo} />
+
+      {dueNow.length > 0 && (
+        <div className="card strong stack">
+          <div>
+            <h2>{plural(dueNow.length, 'commitment')} to review now</h2>
+            <span className="small muted">One at a time: how much you stuck to it, then what's next.</span>
+          </div>
+          <button className="btn primary" onClick={() => goTo('commitments', 'review')}>
+            Review {dueNow.length} now
+          </button>
+        </div>
+      )}
 
       <div className="stats">
         <div className={`stat${unresolved.length ? ' stat-late' : ''}`}>
@@ -182,7 +220,7 @@ export function Commitments({ journal, overview, onSaved, toast }: { journal: Jo
 
       <section className="stack" aria-labelledby="habits-h">
         <h2 className="label" id="habits-h">
-          Repeating · last 7 days and next 7
+          {board ? 'Focus habits' : 'Repeating'} · last 7 days and next 7
         </h2>
         {repeating.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }}>
@@ -276,6 +314,13 @@ export function Commitments({ journal, overview, onSaved, toast }: { journal: Jo
           </div>
         )}
       </section>
+
+      {board && board.queue.length > 0 && (
+        <p className="small muted" style={{ margin: 0 }}>
+          Up next: {board.queue.map((id) => items.find((i) => i.id === id)?.text).filter(Boolean).join(' · ')}.{' '}
+          <a href="#commitments/habits">Manage</a>
+        </p>
+      )}
 
       <NewCommitment from={today} known={people} onAdd={edit} />
 

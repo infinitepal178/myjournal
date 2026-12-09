@@ -41,7 +41,7 @@ const REPEATING: { id: Choice; label: string }[] = [
 const isAdherence = (c?: Choice) => c === 'full' || c === 'partial' || c === 'none';
 
 /** How one commitment went: adherence, a note, and what happens next. */
-export function AnswerControls({ item, answer, onChange }: { item: FollowUp; answer?: Answer; onChange: (a: Answer | null) => void }) {
+export function AnswerControls({ item, answer, onChange, keepNote }: { item: FollowUp; answer?: Answer; onChange: (a: Answer | null) => void; keepNote?: string }) {
   const a = answer;
   const choices = item.repeat ? REPEATING : ONE_TIME;
   const pick = (c: Choice) => {
@@ -119,7 +119,7 @@ export function AnswerControls({ item, answer, onChange }: { item: FollowUp; ans
               ? 'It moves to Closed with your answer.'
               : then === 'again'
                 ? `Stays open. I'll ask again ${WHEN_LABEL[a.again!].toLowerCase()} and keep this answer in its history.`
-                : 'It moves to your habit board until you mark it a habit.'}
+                : (keepNote ?? 'It moves to your habit board until you mark it a habit.')}
           </span>
         </div>
       )}

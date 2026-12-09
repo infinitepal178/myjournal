@@ -7,6 +7,7 @@ A phone-first journal with a daily **gratitude** entry and a **life check-in** (
 - **Check-in:** your week's scores and gratitude lines next to five reflection prompts (prototype A).
 
 - **Commitments:** when you say you'll do something, the app asks how it went on that day. This covers your answer to "What would make the next 30 days good?" (checked in a week, at the end of next week or at the end of next month), the next-week plans in the weekly check-in, reminders you add while writing, and anything you add on the Commitments tab. Answer each one Full, Partial or None, then **close it**, **check again** at a time you pick (tomorrow, in a week, end of next week, end of next month; the answer is kept in its history), or **keep reminding me** every day, every 2 days or every week until you mark it a habit. The Commitments tab is a habit board: unresolved and next-15-day one-time items on top, and a 15-day grid for repeating ones where you tap a square to mark that day. Due ones also show on Today and at the start of your next check-in, and each has an "Add to Google Calendar" link.
+- **Focus habits:** choose 3 repeating commitments to work on at a time (up to 5). The rest wait in *Up next* with no reminders. When you mark one "It's a habit now", it moves to *Built* and the next one in line moves in; a built habit can come back if it slips. The board sits at the top of the Commitments tab (**Manage** to change it), and **Review N now** goes through everything due one at a time.
 - **Jot:** a **+ Jot** button on every screen opens a blank page for quick, unstructured writing. Several jots a day are fine; each is saved with its time in that day's `jots.md`, shows in History, and is searchable.
 - **Prompts:** the third gratitude question and one deeper weekly question rotate daily and weekly from a built-in library of about 65 prompts (`src/lib/prompts.ts`), mixed with your own from `.journal/config.json`. Tap ↻ for a different one.
 
@@ -84,6 +85,7 @@ Code map:
 | `src/lib/journal.ts` | Load/save days and check-ins, first-run setup, conflict detection |
 | `src/lib/prompts.ts` | Built-in prompt library and the daily/weekly rotation |
 | `src/lib/followups.ts` | Commitments: one-time and repeating, answers, schedule, `followups.md` |
+| `src/lib/habitBoard.ts` | Focus habits: slots, Up next, built, recycling; kept in step on every save |
 | `src/lib/journalIndex.ts` | Streaks, weekly summary and search over `.journal/index.json` |
 | `src/screens/` | Connect, Today, History, Commitments, Check-in, Settings |
 | `src/components/Jot.tsx` | The + Jot button and its writing screen |

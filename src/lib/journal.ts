@@ -34,7 +34,9 @@ import {
   serializeFollowUps,
   type FollowUp,
   type FollowUpFile,
+  type Habits,
 } from './followups';
+import { syncBoard } from './habitBoard';
 import { GitHub, type FileChange, type RepoInfo } from './github';
 import { emptyIndex, parseIndex, serializeIndex, withDay, type JournalIndex } from './journalIndex';
 
@@ -275,17 +277,19 @@ export class Journal {
   }
 
   /** Save follow-up changes on their own (e.g. answering one from the Today screen). */
-  async saveFollowUps(changes: FollowUp[], message = 'follow-ups'): Promise<FollowUpFile> {
+  /** Save commitment changes (and, from the Habits screen, the board itself) in one commit. */
+  async saveFollowUps(changes: FollowUp[], message = 'follow-ups', habits?: Habits): Promise<FollowUpFile> {
     let follow = emptyFollowUps();
     await this.gh.commit(this.branch, message, async (head) => {
-      follow = await this.followUpsAt(head, changes);
+      follow = await this.followUpsAt(head, changes, habits);
       return followUpFiles(follow);
     });
     return follow;
   }
 
-  private async followUpsAt(head: string, changes: FollowUp[]): Promise<FollowUpFile> {
-    return mergeFollowUps(parseFollowUps(await this.gh.readFile(FOLLOWUPS_PATH, head)), changes);
+  /** Merge changes onto the file at `head`, keeping the habit board in step (new habits join it, built ones leave it). */
+  private async followUpsAt(head: string, changes: FollowUp[], habits?: Habits): Promise<FollowUpFile> {
+    return syncBoard(mergeFollowUps(parseFollowUps(await this.gh.readFile(FOLLOWUPS_PATH, head)), changes, habits), dateKey());
   }
 
   private async buildIndex(files: string[]): Promise<JournalIndex> {

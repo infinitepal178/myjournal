@@ -293,6 +293,59 @@ try {
   check(fuFile().find((f) => f.text === 'Walk 20 minutes')?.status === 'habit', '"It\'s a habit now" closes it');
   await shot(page, '18-commitments-after');
 
+  console.log('Focus habits: choose, review, recycle');
+  const fuJson = () => JSON.parse(fake.file('.journal/followups.json'));
+  await page.goto(URL + '#commitments');
+  await page.click('button:has-text("Choose your habits")');
+  await page.waitForSelector('text=Pick your focus habits');
+  await page.click('.choice:has-text("Go to bed by 11")');
+  for (const t of ['Read 10 pages', 'No phone at dinner']) {
+    await page.fill('#habit-text', t);
+    await page.click('button.btn:has-text("Add to focus")');
+  }
+  await page.fill('#habit-text', 'Stretch 5 minutes');
+  await page.click('button.btn:has-text("Add to Up next")');
+  await shot(page, '18b-habit-setup');
+  check((await page.locator('.fab').count()) === 0, '+ Jot is hidden on the habit board, so it never covers Save board');
+  await page.click('button:has-text("Save board")');
+  await page.waitForSelector('text=Focus habits · 3 of 3');
+  let board = fuJson().habits;
+  const textOf = (id) => fuJson().items.find((f) => f.id === id)?.text;
+  check(board?.slots === 3 && board.focus.map(textOf).join() === 'Go to bed by 11,Read 10 pages,No phone at dinner' && board.queue.map(textOf).join() === 'Stretch 5 minutes', 'board saved: 3 in focus, 1 waiting');
+  check((fake.file('followups.md') ?? '').includes('## Up next\n\n1. Stretch 5 minutes'), 'followups.md lists Up next');
+  check(!(await page.isVisible('.habit-name:has-text("Stretch 5 minutes")')), 'waiting habits are not on the grid');
+  await shot(page, '18c-habit-widget');
+
+  await page.click('.card button.btn.primary:has-text("now")');
+  await page.waitForSelector('.flow h1.q');
+  check(await page.waitForSelector('nav.tabbar', { state: 'hidden', timeout: 2000 }).then(() => true, () => false), 'tab bar hidden during the review');
+  let reviewed = 0;
+  for (let i = 0; i < 10 && (await page.isVisible('.flow h1.q')); i++) {
+    const habitChip = page.locator(`.flow button.chip:has-text("It's a habit now")`);
+    if (i === 0 && (await habitChip.count())) await habitChip.click();
+    else await page.click('.flow button.chip:has-text("Full")');
+    if (i === 0) await shot(page, '18d-review');
+    reviewed++;
+    const label = (await page.textContent('.flow-foot .btn.primary'))?.trim() ?? '';
+    await page.click('.flow-foot .btn.primary');
+    if (label.startsWith('Save')) break;
+  }
+  await page.waitForSelector('h1:has-text("Reviewed")');
+  check(await page.isVisible('text=Now in focus: Stretch 5 minutes'), 'building a habit moves the next one into focus');
+  board = fuJson().habits;
+  check(board.focus.map(textOf).includes('Stretch 5 minutes') && board.queue.length === 0, `board after review: ${board.focus.map(textOf).join(', ')}`);
+  check(/^commitments: \d+ reviewed/.test(fake.commitMessages()[0]), `one commit for ${reviewed} answers ("${fake.commitMessages()[0]}")`);
+  await shot(page, '18e-review-done');
+  await page.click('button:has-text("Done")');
+  await page.click('a:has-text("Manage")');
+  const builtCard = page.locator('.card:has(button:has-text("Work on it again"))').first();
+  const builtText = (await builtCard.locator('.fu-text').textContent())?.trim();
+  await builtCard.locator('button:has-text("Work on it again")').click();
+  await page.click('button:has-text("Save board")');
+  await page.waitForSelector('text=Focus habits · 3 of 3');
+  board = fuJson().habits;
+  check(board.queue.map(textOf)[0] === builtText && fuJson().items.find((f) => f.text === builtText)?.status === 'open', `a built habit can come back ("${builtText}" is first in Up next)`);
+
   console.log('Jot');
   await page.click('.fab');
   await page.fill('#jot-text', 'Traffic was awful, but I finished the audiobook.');
@@ -332,6 +385,9 @@ try {
   await dark.page.goto(URL + '#today');
   await dark.page.waitForSelector('text=Saved for today');
   await shot(dark.page, '13-today-dark');
+  await dark.page.goto(URL + '#commitments');
+  await dark.page.waitForSelector('text=Focus habits');
+  await shot(dark.page, '13b-commitments-dark');
   await dark.ctx.close();
 
   const wide = await newPage({ viewport: { width: 1280, height: 860 } });
@@ -344,6 +400,9 @@ try {
   await wide.page.goto(URL + '#checkin');
   await wide.page.waitForSelector('#weekly-0');
   await shot(wide.page, '15-checkin-wide');
+  await wide.page.goto(URL + '#commitments/habits');
+  await wide.page.waitForSelector('text=Your habit board');
+  await shot(wide.page, '15b-habits-wide');
   await wide.ctx.close();
 } catch (e) {
   failures++;

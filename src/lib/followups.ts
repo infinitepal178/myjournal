@@ -44,9 +44,21 @@ export interface FollowUp {
   log?: Record<string, LogEntry>;
 }
 
+/** The habit board: a few repeating commitments in focus at a time; the rest wait their turn. */
+export interface Habits {
+  /** How many habits to work on at once (3 to start, up to 5). */
+  slots: number;
+  /** Follow-up IDs being worked on now, in order. */
+  focus: string[];
+  /** Follow-up IDs waiting for a free slot, in order. No reminders while waiting. */
+  queue: string[];
+}
+
 export interface FollowUpFile {
   version: 1;
   items: FollowUp[];
+  /** Set once you choose your focus habits. */
+  habits?: Habits;
 }
 
 export const FOLLOWUPS_PATH = '.journal/followups.json';
@@ -75,7 +87,7 @@ export function parseFollowUps(text: string | null): FollowUpFile {
     const j = JSON.parse(text);
     if (j && Array.isArray(j.items)) {
       const items = j.items.filter((x: Partial<FollowUp>) => x && typeof x.id === 'string' && typeof x.text === 'string' && typeof x.due === 'string');
-      return {
+      const out: FollowUpFile = {
         version: 1,
         items: items.map((x: FollowUp) => ({
           ...x,
@@ -84,6 +96,13 @@ export function parseFollowUps(text: string | null): FollowUpFile {
           repeat: x.repeat && Number(x.repeat.every) >= 1 && typeof x.repeat.start === 'string' ? { every: Number(x.repeat.every), start: x.repeat.start } : undefined,
         })),
       };
+      const h = j.habits;
+      if (h && typeof h === 'object') {
+        const ids = new Set(out.items.map((i) => i.id));
+        const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && ids.has(x)) : []);
+        out.habits = { slots: typeof h.slots === 'number' ? Math.min(5, Math.max(1, Math.round(h.slots))) : 3, focus: list(h.focus), queue: list(h.queue) };
+      }
+      return out;
     }
   } catch {
     /* fall through */
@@ -94,15 +113,23 @@ export function parseFollowUps(text: string | null): FollowUpFile {
 const byDue = (a: FollowUp, b: FollowUp) => a.due.localeCompare(b.due) || a.created.localeCompare(b.created);
 
 export function serializeFollowUps(f: FollowUpFile): string {
-  return JSON.stringify({ version: 1, items: [...f.items].sort(byDue) }, null, 2) + '\n';
+  const out: FollowUpFile = { version: 1, items: [...f.items].sort(byDue) };
+  if (f.habits) out.habits = f.habits;
+  return JSON.stringify(out, null, 2) + '\n';
 }
 
-/** Apply new or changed follow-ups (matched by id) on top of the latest file. */
-export function mergeFollowUps(base: FollowUpFile, changes: FollowUp[]): FollowUpFile {
+/** Apply new or changed follow-ups (matched by id) on top of the latest file. `habits`, when given, replaces the board. */
+export function mergeFollowUps(base: FollowUpFile, changes: FollowUp[], habits?: Habits): FollowUpFile {
   const map = new Map(base.items.map((i) => [i.id, i]));
   for (const c of changes) map.set(c.id, c);
-  return { version: 1, items: [...map.values()] };
+  const out: FollowUpFile = { version: 1, items: [...map.values()] };
+  const h = habits ?? base.habits;
+  if (h) out.habits = h;
+  return out;
 }
+
+/** A habit waiting in Up next: no reminders until it gets a focus slot. */
+export const isWaiting = (f: FollowUpFile, id: string) => !!f.habits?.queue.includes(id);
 
 // ---------- repeating commitments ----------
 
@@ -154,14 +181,14 @@ export function habitStats(f: FollowUp, today: string, days = 15) {
 
 /** Open follow-ups to ask about today (or overdue), oldest first. */
 export const dueFollowUps = (f: FollowUpFile, today: string) =>
-  f.items.filter((i) => i.status === 'open' && effectiveDue(i, today) <= today).sort((a, b) => effectiveDue(a, today).localeCompare(effectiveDue(b, today)));
+  f.items.filter((i) => i.status === 'open' && effectiveDue(i, today) <= today && !isWaiting(f, i.id)).sort((a, b) => effectiveDue(a, today).localeCompare(effectiveDue(b, today)));
 export const upcomingFollowUps = (f: FollowUpFile, today: string) =>
   f.items.filter((i) => i.status === 'open' && !i.repeat && i.due > today).sort(byDue);
 export const closedFollowUps = (f: FollowUpFile) =>
   f.items.filter((i) => i.status !== 'open').sort((a, b) => (b.closed ?? '').localeCompare(a.closed ?? ''));
 /** One-time commitments whose day has passed without an answer. */
 export const unresolvedFollowUps = (f: FollowUpFile, today: string) => f.items.filter((i) => i.status === 'open' && !i.repeat && i.due < today).sort(byDue);
-export const habits = (f: FollowUpFile) => f.items.filter((i) => i.status === 'open' && i.repeat).sort((a, b) => a.created.localeCompare(b.created));
+export const habits = (f: FollowUpFile) => f.items.filter((i) => i.status === 'open' && i.repeat && !isWaiting(f, i.id)).sort((a, b) => a.created.localeCompare(b.created));
 
 // ---------- answering ----------
 
@@ -308,11 +335,15 @@ const MARK: Record<Adherence, string> = { full: '●', partial: '◐', none: '�
 /** Human-readable followups.md, regenerated on every change. */
 export function renderFollowUpsMd(f: FollowUpFile, today?: string): string {
   const open = f.items.filter((i) => i.status === 'open' && !i.repeat).sort(byDue);
-  const repeating = f.items.filter((i) => i.status === 'open' && i.repeat);
+  const board = f.habits;
+  const byId = new Map(f.items.map((i) => [i.id, i]));
+  const repeating = board
+    ? board.focus.map((id) => byId.get(id)).filter((i): i is FollowUp => !!i && i.status === 'open' && !!i.repeat)
+    : f.items.filter((i) => i.status === 'open' && i.repeat);
   const closed = closedFollowUps(f);
   const who = (i: FollowUp) => (i.people.length ? ` (with ${i.people.join(', ')})` : '');
   const lines = ['# Commitments', '', '_Written by myjournal. Things I said I would do, and what happened._', ''];
-  lines.push('## Repeating', '');
+  lines.push(board ? `## Focus habits (${repeating.length} of ${board.slots})` : '## Repeating', '');
   if (!repeating.length) lines.push('None.');
   for (const i of repeating) {
     const days = Object.keys(i.log ?? {}).sort();
@@ -322,6 +353,14 @@ export function renderFollowUpsMd(f: FollowUpFile, today?: string): string {
       .join('');
     const counts = (['full', 'partial', 'none'] as Adherence[]).map((a) => `${days.filter((d) => i.log![d].a === a).length} ${ADHERENCE_LABEL[a].toLowerCase()}`).join(', ');
     lines.push(`- ${i.text}${who(i)}: ${repeatLabel(i.repeat!.every).toLowerCase()} since ${formatShort(i.repeat!.start)} · ${counts}${last ? ` · ${last}` : ''}`);
+  }
+  if (board) {
+    lines.push('', '## Up next', '');
+    if (!board.queue.length) lines.push('Nothing waiting.');
+    board.queue.forEach((id, n) => {
+      const i = byId.get(id);
+      if (i) lines.push(`${n + 1}. ${i.text}${i.repeat ? ` (${repeatLabel(i.repeat.every).toLowerCase()})` : ''}`);
+    });
   }
   lines.push('', '## Open', '');
   if (!open.length) lines.push('Nothing open.');

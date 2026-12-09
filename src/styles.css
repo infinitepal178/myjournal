@@ -330,3 +330,19 @@ details li { margin-bottom: 6px; }
 @media (min-width: 900px) { .shell { padding-bottom: 96px; } }
 body:has(.save-bar) .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 86px); }
 @media (min-width: 900px) { body:has(.save-bar) .fab { bottom: 92px; } }
+
+/* ---------- habit board ---------- */
+.habit-widget { border-color: var(--ink); }
+.habit-widget h2 { margin: 0; }
+.habit-line { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--soft); }
+.meter { display: flex; align-items: center; gap: 8px; }
+.meter .progress { flex: 1; min-width: 40px; }
+.mini-dots { display: inline-flex; gap: 3px; vertical-align: middle; flex: 0 0 auto; }
+.mini-dots i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1.5px solid var(--ink); }
+.mini-dots .m-full { background: var(--ink); }
+.mini-dots .m-partial { background: linear-gradient(90deg, var(--ink) 50%, transparent 50%); }
+.mini-dots .m-none { border-color: var(--danger); background: var(--danger-soft); }
+.habit-empty { display: block; border: 1.5px dashed var(--line); border-radius: 12px; padding: 10px 12px; text-align: center; font-weight: 650; text-decoration: none; font-size: 14px; color: var(--accent); }
+.choice { display: flex; flex-direction: column; gap: 2px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); cursor: pointer; text-align: left; width: 100%; }
+.choice b { font-weight: 650; overflow-wrap: anywhere; }
+.link:disabled { opacity: 0.35; cursor: default; }

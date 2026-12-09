@@ -25,10 +25,12 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 const tabFromHash = (): Tab => {
-  const h = location.hash.slice(1);
+  const h = location.hash.slice(1).split('/')[0];
   if (h === 'followups') return 'commitments'; // old address
   return TABS.some((t) => t.id === h) ? (h as Tab) : 'today';
 };
+/** "#commitments/review" → "review" */
+const subFromHash = () => location.hash.slice(1).split('/').slice(1).join('/');
 
 const makeJournal = (s: SettingsT) => new Journal(new GitHub(s.owner, s.repo, s.token), s.branch, `https://github.com/${s.owner}/${s.repo}`);
 
@@ -38,6 +40,7 @@ export function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<{ text: string; auth: boolean } | null>(null);
   const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [sub, setSub] = useState(subFromHash);
   const [date, setDate] = useState(dateKey);
   const [focus, setFocus] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
@@ -45,7 +48,11 @@ export function App() {
   const clearToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    const on = () => setTab(tabFromHash());
+    const on = () => {
+      setTab(tabFromHash());
+      setSub(subFromHash());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -63,11 +70,15 @@ export function App() {
     };
   }, [journal, reload]);
 
-  const goTo = (t: Tab) => {
-    if (location.hash.slice(1) !== t) location.hash = t;
+  const goTo = (t: Tab, subPage = '') => {
+    const h = subPage ? `${t}/${subPage}` : t;
+    if (location.hash.slice(1) !== h) location.hash = h;
     setTab(t);
+    setSub(subPage);
     window.scrollTo(0, 0);
   };
+  // The one-per-screen review uses the whole screen, like the daily entry.
+  const fullScreen = focus || (tab === 'commitments' && sub === 'review');
 
   const disconnect = () => {
     clearDevice();
@@ -102,7 +113,7 @@ export function App() {
   const dueCount = overview ? dueFollowUps(overview.followUps, dateKey()).length : 0;
 
   const nav = (
-    <nav className="tabbar" aria-label="Sections" hidden={focus}>
+    <nav className="tabbar" aria-label="Sections" hidden={fullScreen}>
       <span className="brand">myjournal</span>
       {TABS.map((t) => (
         <a
@@ -162,7 +173,8 @@ export function App() {
         }}
       />
     );
-  else if (tab === 'commitments') body = <Commitments journal={journal} overview={overview} onSaved={onFollowUps} toast={setToast} />;
+  else if (tab === 'commitments')
+    body = <Commitments key={sub} journal={journal} overview={overview} sub={sub} onSaved={onFollowUps} toast={setToast} goTo={goTo} />;
   else if (tab === 'checkin')
     body = (
       <Checkin
@@ -187,10 +199,10 @@ export function App() {
   return (
     <>
       {nav}
-      <main className="shell" style={focus ? { paddingBottom: 0 } : undefined}>
+      <main className="shell" style={fullScreen ? { paddingBottom: 0 } : undefined}>
         {body}
       </main>
-      {overview && !focus && <JotButton journal={journal} onSaved={onJot} toast={setToast} />}
+      {overview && !fullScreen && !(tab === 'commitments' && sub === 'habits') && <JotButton journal={journal} onSaved={onJot} toast={setToast} />}
       <Toast toast={toast} onDone={clearToast} />
     </>
   );
