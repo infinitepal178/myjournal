@@ -264,6 +264,7 @@ function DayView({ day, view, setView, journal }: { day: DayData; view: View; se
                 ['Me', l.notes.me],
                 ['Relationships', l.notes.relationships],
                 ['Work', l.notes.work],
+                ['Next 30 days', l.notes.next30],
                 ['Tomorrow', l.notes.tomorrow],
               ] as const
             )

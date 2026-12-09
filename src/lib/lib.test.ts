@@ -48,10 +48,11 @@ describe('entry files', () => {
     expect(parseGratitude(md, g.date)).toEqual({ ...g, items: ['A long call with Mum.', 'Slept 8 hours. Finally.', 'Sam: "covered" the call'], updated: undefined });
   });
   it('round-trips life.md and omits empty sections', () => {
-    const l = { ...emptyLife('2026-11-18'), mood: 4, energy: 3, scores: { me: 4, relationships: null, work: 2 }, people: ['Mum', 'Sam'], notes: { me: 'Gym.\n\nFelt sharp.', relationships: '', work: 'Deck is late.', tomorrow: 'Reply to Priya.' } };
+    const l = { ...emptyLife('2026-11-18'), mood: 4, energy: 3, scores: { me: 4, relationships: null, work: 2 }, people: ['Mum', 'Sam'], notes: { me: 'Gym.\n\nFelt sharp.', relationships: '', work: 'Deck is late.', next30: 'Run three times a week.', tomorrow: 'Reply to Priya.' } };
     const md = serializeLife(l);
     expect(md).toContain('people: [Mum, Sam]');
     expect(md).not.toContain('## Relationships');
+    expect(md).toContain('## Next 30 days\nRun three times a week.\n\n## Tomorrow\nReply to Priya.');
     expect(parseLife(md, l.date)).toEqual({ ...l, created: undefined, updated: undefined });
   });
   it('parses files edited by hand', () => {

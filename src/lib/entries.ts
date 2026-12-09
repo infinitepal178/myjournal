@@ -27,6 +27,9 @@ export interface LifeNotes {
   me: string;
   relationships: string;
   work: string;
+  /** What would make the next 30 days good. */
+  next30: string;
+  /** Older entries: what would make tomorrow good. */
   tomorrow: string;
 }
 
@@ -163,6 +166,7 @@ const LIFE_SECTIONS: [keyof LifeNotes, string][] = [
   ['me', 'Me'],
   ['relationships', 'Relationships'],
   ['work', 'Work'],
+  ['next30', 'Next 30 days'],
   ['tomorrow', 'Tomorrow'],
 ];
 
@@ -178,7 +182,7 @@ export function serializeLife(l: Life): string {
     created: l.created,
     updated: l.updated,
   });
-  const body = LIFE_SECTIONS.filter(([k]) => l.notes[k].trim())
+  const body = LIFE_SECTIONS.filter(([k]) => (l.notes[k] ?? '').trim())
     .map(([k, title]) => `## ${title}\n${l.notes[k].trim()}`)
     .join('\n\n');
   return `${fm}# Life · ${formatShort(l.date)}\n${body ? `\n${body}\n` : ''}`;
@@ -199,6 +203,7 @@ export function parseLife(md: string, date: string): Life {
       me: s.get('me') ?? '',
       relationships: s.get('relationships') ?? '',
       work: s.get('work') ?? '',
+      next30: s.get('next 30 days') ?? '',
       tomorrow: s.get('tomorrow') ?? '',
     },
     created: str(data.created),
@@ -295,5 +300,5 @@ export const emptyLife = (date: string): Life => ({
   scores: { me: null, relationships: null, work: null },
   people: [],
   tags: [],
-  notes: { me: '', relationships: '', work: '', tomorrow: '' },
+  notes: { me: '', relationships: '', work: '', next30: '', tomorrow: '' },
 });

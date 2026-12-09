@@ -91,7 +91,7 @@ describe('follow-ups', () => {
     const j = new Journal(gh, info.defaultBranch, info.htmlUrl);
     await j.bootstrap(info);
     const f = newFollowUp('Reply to Priya', '2026-11-18', '2026-11-19', ['Priya'], 'daily/2026/11/2026-11-18/life.md', '2026-11-18-tomorrow');
-    const r = await j.saveDay(await j.loadDay('2026-11-18'), { life: { ...emptyLife('2026-11-18'), notes: { me: '', relationships: '', work: '', tomorrow: 'Reply to Priya' } } }, false, [f]);
+    const r = await j.saveDay(await j.loadDay('2026-11-18'), { life: { ...emptyLife('2026-11-18'), notes: { me: '', relationships: '', work: '', next30: '', tomorrow: 'Reply to Priya' } } }, false, [f]);
     expect(fake.commitMessages()[0]).toBe('life + follow-ups: 2026-11-18');
     expect(r.followUps?.items).toHaveLength(1);
     expect(fake.file('followups.md')).toContain('Reply to Priya (with Priya)');

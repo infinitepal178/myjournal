@@ -5,7 +5,7 @@ import { AddFollowUp, CalendarLink, FollowUpReview, applyAnswers, type Answer } 
 import { MoodInput, ScaleInput, moodLabel, type ToastState } from '../components/ui';
 import { addDays, dateKey, formatDay, formatShort, isoWeek, mondayOf, plural, weekday } from '../lib/dates';
 import { emptyLife, gratitudePath, lifePath, type LifeNotes, type Score, type Scores } from '../lib/entries';
-import { describeDue, detectPeople, dueFollowUps, newFollowUp, upcomingFollowUps, type FollowUp, type FollowUpFile } from '../lib/followups';
+import { WHEN_LABEL, describeDue, detectPeople, dueDate, dueFollowUps, newFollowUp, upcomingFollowUps, type FollowUp, type FollowUpFile, type When } from '../lib/followups';
 import { explainError } from '../lib/github';
 import { gratitudePromptFor } from '../lib/prompts';
 import { ConflictError, type DayData, type Journal, type Overview } from '../lib/journal';
@@ -14,10 +14,11 @@ import { clearDraft, loadDraft, saveDraft } from '../lib/store';
 import type { Tab } from '../App';
 
 type Mode = 'full' | 'quick';
-type StepId = 'followups' | 'mood' | 'g1' | 'g2' | 'g3' | 'me' | 'relationships' | 'work' | 'tomorrow' | 'review';
+// 'tomorrow' is the old name of the 'next30' step; drafts saved before the change still use it.
+type StepId = 'followups' | 'mood' | 'g1' | 'g2' | 'g3' | 'me' | 'relationships' | 'work' | 'next30' | 'tomorrow' | 'review';
 
 const STEPS: Record<Mode, StepId[]> = {
-  full: ['mood', 'g1', 'g2', 'g3', 'me', 'relationships', 'work', 'tomorrow', 'review'],
+  full: ['mood', 'g1', 'g2', 'g3', 'me', 'relationships', 'work', 'next30', 'review'],
   quick: ['g1', 'g2', 'g3', 'review'],
 };
 
@@ -40,16 +41,25 @@ interface Draft {
   answers?: Record<string, Answer>;
   /** New reminders added while writing. */
   newFollowUps?: FollowUp[];
-  /** Ask tomorrow whether the "tomorrow" line happened. */
-  remindTomorrow?: boolean;
+  /** When to check in on the "next 30 days" answer, or 'none'. */
+  next30When?: When | 'none';
 }
 
 const stepsOf = (d: Draft) => d.steps ?? STEPS[d.mode];
-const tomorrowId = (date: string) => `${date}-tomorrow`;
+const next30Id = (date: string) => `${date}-next30`;
 
 const draftId = (date: string) => `day.${date}`;
 
-function draftFrom(day: DayData, mode: Mode, prompt: string, steps: StepId[], remindTomorrow: boolean): Draft {
+const NEXT30_CHOICES: (When | 'none')[] = ['in-a-week', 'next-week', 'next-month', 'none'];
+
+/** The follow-up the "next 30 days" answer creates, if any. */
+function next30Reminder(draft: Draft, date: string): { text: string; due: string } | null {
+  const text = (draft.notes.next30 ?? '').trim().replace(/\s*\n\s*/g, ' ').slice(0, 200);
+  const when = draft.next30When ?? 'in-a-week';
+  return text && when !== 'none' ? { text, due: dueDate(date, when) } : null;
+}
+
+function draftFrom(day: DayData, mode: Mode, prompt: string, steps: StepId[], next30When: When | 'none'): Draft {
   const l = day.life ?? emptyLife(day.date);
   const items = [...(day.gratitude?.items ?? [])];
   while (items.length < 3) items.push('');
@@ -68,7 +78,7 @@ function draftFrom(day: DayData, mode: Mode, prompt: string, steps: StepId[], re
     promptSkip: 0,
     answers: {},
     newFollowUps: [],
-    remindTomorrow,
+    next30When,
   };
 }
 
@@ -144,12 +154,12 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
   if (!day) return <div className="center muted">Loading {formatDay(date)}…</div>;
 
   const due = date === today ? dueFollowUps(overview.followUps, today) : [];
-  const existingTomorrow = overview.followUps.items.find((f) => f.id === tomorrowId(date));
+  const existingNext30 = overview.followUps.items.find((f) => f.id === next30Id(date));
 
   const start = (mode: Mode) => {
     const steps: StepId[] = mode === 'full' && due.length ? ['followups', ...STEPS[mode]] : STEPS[mode];
-    const remind = existingTomorrow ? existingTomorrow.status === 'open' : true;
-    setDraft(draftFrom(day, mode, gratitudePromptFor(overview.config, date), steps, remind));
+    const when: When | 'none' = existingNext30 && existingNext30.status !== 'open' ? 'none' : 'in-a-week';
+    setDraft(draftFrom(day, mode, gratitudePromptFor(overview.config, date), steps, when));
     setConflict(false);
     setView('flow');
   };
@@ -173,17 +183,16 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
       toast({ text: 'Write at least one thing before saving.', error: true });
       return;
     }
-    // Follow-ups: answers to due ones, new reminders, and the "tomorrow" line.
+    // Follow-ups: answers to due ones, new reminders, and the "next 30 days" answer.
     const changes: FollowUp[] = [...applyAnswers(due, draft.answers ?? {}, today), ...(draft.newFollowUps ?? [])];
-    const tomorrowText = draft.notes.tomorrow.trim();
-    if (draft.mode === 'full') {
-      if (draft.remindTomorrow && tomorrowText && (!existingTomorrow || existingTomorrow.status === 'open'))
+    const next30 = next30Reminder(draft, date);
+    if (draft.mode === 'full' && (!existingNext30 || existingNext30.status === 'open')) {
+      if (next30)
         changes.push({
-          ...newFollowUp(tomorrowText, date, addDays(date, 1), detectPeople(tomorrowText, people), lifePath(date), tomorrowId(date)),
-          ...(existingTomorrow ? { due: existingTomorrow.due, snoozed: existingTomorrow.snoozed } : {}),
+          ...newFollowUp(next30.text, date, next30.due, detectPeople(next30.text, people), lifePath(date), next30Id(date)),
+          ...(existingNext30 ? { created: existingNext30.created, log: existingNext30.log, snoozed: existingNext30.snoozed } : {}),
         });
-      else if (existingTomorrow?.status === 'open' && (!draft.remindTomorrow || !tomorrowText))
-        changes.push({ ...existingTomorrow, status: 'dropped', closed: today });
+      else if (existingNext30) changes.push({ ...existingNext30, status: 'dropped', closed: today });
     }
     setSaving(true);
     setConflict(false);
@@ -350,15 +359,33 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
             </div>
           )}
 
-          {id === 'tomorrow' && (
+          {(id === 'next30' || id === 'tomorrow') && (
             <div className="stack">
-              <span className="kicker">Tomorrow</span>
-              <h1 className="q">What one thing would make tomorrow good?</h1>
-              <input id="notes-tomorrow" className="input" autoFocus placeholder="One line" value={draft.notes.tomorrow} onChange={(e) => set({ notes: { ...draft.notes, tomorrow: e.target.value } })} />
-              <label className="row small" style={{ gap: 8, flexWrap: 'nowrap' }}>
-                <input id="remind-tomorrow" type="checkbox" checked={draft.remindTomorrow ?? true} onChange={(e) => set({ remindTomorrow: e.target.checked })} />
-                <span>Ask me {isToday ? 'tomorrow' : `on ${formatDay(addDays(date, 1))}`} whether it happened</span>
-              </label>
+              <span className="kicker">The next 30 days</span>
+              <h1 className="q">What would make the next 30 days good?</h1>
+              <textarea
+                id="notes-next30"
+                className="textarea"
+                autoFocus
+                placeholder="A goal, a habit, a conversation, something to finish…"
+                value={draft.notes.next30 ?? ''}
+                onChange={(e) => set({ notes: { ...draft.notes, next30: e.target.value } })}
+              />
+              <span className="label" style={{ marginTop: 6 }}>
+                Check in with me
+              </span>
+              <div className="chips" role="group" aria-label="Check in with me">
+                {NEXT30_CHOICES.map((w) => (
+                  <button key={w} type="button" className="chip" aria-pressed={(draft.next30When ?? 'in-a-week') === w} onClick={() => set({ next30When: w })}>
+                    {w === 'none' ? "Don't" : WHEN_LABEL[w]}
+                  </button>
+                ))}
+              </div>
+              <p className="small muted" style={{ margin: 0 }}>
+                {(draft.next30When ?? 'in-a-week') === 'none'
+                  ? "I won't follow up on this one."
+                  : `I'll ask how it's going on ${formatDay(dueDate(date, (draft.next30When ?? 'in-a-week') as When))}. You can then close it or set the next check-in.`}
+              </p>
             </div>
           )}
 
@@ -375,9 +402,7 @@ export function Today({ journal, overview, date, setDate, onSaved, onFollowUps, 
               onEdit={(step) => set({ step })}
               answered={Object.keys(draft.answers ?? {}).length}
               reminders={[
-                ...(draft.mode === 'full' && (draft.remindTomorrow ?? true) && draft.notes.tomorrow.trim()
-                  ? [{ text: draft.notes.tomorrow.trim(), due: addDays(date, 1) }]
-                  : []),
+                ...(draft.mode === 'full' && next30Reminder(draft, date) ? [next30Reminder(draft, date)!] : []),
                 ...(draft.newFollowUps ?? []),
               ]}
             />
@@ -742,7 +767,7 @@ function Review({
             mood {moodLabel(draft.mood)} · energy {draft.energy ?? '–'} · me {draft.scores.me ?? '–'} · relationships {draft.scores.relationships ?? '–'} · work {draft.scores.work ?? '–'}
           </div>
           {draft.people.length > 0 && <div className="small muted">with {draft.people.join(', ')}</div>}
-          {draft.notes.tomorrow && <div className="small muted">Tomorrow: {draft.notes.tomorrow}</div>}
+          {draft.notes.next30 && <div className="small muted">Next 30 days: {draft.notes.next30}</div>}
         </div>
       )}
       {(answered > 0 || reminders.length > 0) && (

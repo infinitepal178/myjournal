@@ -4,6 +4,8 @@ import { createFakeGitHub } from '../../tests/fake-github.mjs';
 import { parseJots, serializeJots, classifyPath, jotsPath } from './entries';
 import {
   applyAnswer,
+  defaultAgain,
+  dueDate,
   dueFollowUps,
   effectiveDue,
   habitStats,
@@ -71,6 +73,35 @@ describe('repeating commitments', () => {
     expect(md).toContain('## Repeating');
     expect(md).toContain('- Walk: every day since Wed 25 Nov 2026 · 1 full, 0 partial, 0 none · ●');
     expect(md).toContain('Reply to Sam: ask on Wed 25 Nov 2026 · from Fri 20 Nov 2026 · **unresolved**');
+  });
+});
+
+describe('checking again after an answer', () => {
+  it('offers in a week, end of next week and end of next month', () => {
+    expect(dueDate(T, 'in-a-week')).toBe('2026-12-04');
+    expect(dueDate(T, 'next-week')).toBe('2026-12-06');
+    expect(dueDate(T, 'next-month')).toBe('2026-12-31');
+    expect(dueDate('2026-12-09', 'next-month')).toBe('2027-01-31');
+    expect(dueDate('2027-01-15', 'next-month')).toBe('2027-02-28');
+  });
+  it('keeps a one-time commitment open, records the answer and asks again', () => {
+    const f = newFollowUp('Invest in friendship with Arun', '2026-11-20', T, ['Arun'], undefined, 'arun');
+    expect(defaultAgain('partial')).toBe('in-a-week');
+    expect(defaultAgain('full')).toBeUndefined();
+    const first = applyAnswer(f, { choice: 'partial', outcome: 'One call', again: 'next-month' }, T);
+    expect(first).toMatchObject({ status: 'open', due: '2026-12-31', outcome: 'One call', log: { [T]: { a: 'partial', note: 'One call' } } });
+    const second = applyAnswer(first, { choice: 'none', outcome: '', again: 'in-a-week' }, '2026-12-31');
+    expect(second.due).toBe('2027-01-07');
+    expect(Object.keys(second.log!)).toEqual([T, '2026-12-31']);
+    const closed = applyAnswer(second, { choice: 'full', outcome: 'Weekly calls now' }, '2027-01-07');
+    expect(closed).toMatchObject({ status: 'done', closed: '2027-01-07' });
+    expect(Object.keys(closed.log!)).toHaveLength(3);
+    const md = renderFollowUpsMd({ version: 1, items: [first] }, T);
+    expect(md).toContain('so far: partial Fri 27 Nov');
+  });
+  it('also works after Full: done for now, but check again', () => {
+    const f = newFollowUp('Gym 3x', '2026-11-20', T, [], undefined, 'gym');
+    expect(applyAnswer(f, { choice: 'full', outcome: '', again: 'next-week' }, T)).toMatchObject({ status: 'open', due: '2026-12-06' });
   });
 });
 

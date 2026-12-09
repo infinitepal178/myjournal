@@ -3,11 +3,14 @@
 import { useState } from 'react';
 import { formatDay } from '../lib/dates';
 import {
+  AGAIN_CHOICES,
+  ADHERENCE_LABEL,
   REPEAT_CHOICES,
   WHEN_LABEL,
   calendarLink,
   describeDue,
   detectPeople,
+  defaultAgain,
   dueDate,
   effectiveDue,
   newFollowUp,
@@ -41,8 +44,20 @@ const isAdherence = (c?: Choice) => c === 'full' || c === 'partial' || c === 'no
 export function AnswerControls({ item, answer, onChange }: { item: FollowUp; answer?: Answer; onChange: (a: Answer | null) => void }) {
   const a = answer;
   const choices = item.repeat ? REPEATING : ONE_TIME;
-  const pick = (c: Choice) =>
-    onChange(a?.choice === c ? null : { choice: c, outcome: a?.outcome ?? '', later: c === 'later' ? (a?.later ?? 'tomorrow') : undefined, keep: a?.keep });
+  const pick = (c: Choice) => {
+    if (a?.choice === c) return onChange(null);
+    // Keep an explicit "then" choice when switching between Full / Partial / None; otherwise use the default.
+    const keepThen = a && isAdherence(a.choice) && isAdherence(c);
+    onChange({
+      choice: c,
+      outcome: a?.outcome ?? '',
+      later: c === 'later' ? (a?.later ?? 'in-a-week') : undefined,
+      keep: keepThen ? a.keep : undefined,
+      again: keepThen ? a.again : defaultAgain(c),
+    });
+  };
+  const then = a?.keep ? 'repeat' : a?.again ? 'again' : 'close';
+  const history = Object.keys(item.log ?? {}).sort();
   return (
     <>
       <div className="chips" role="group" aria-label={`How much did you stick to "${item.text}"?`}>
@@ -62,18 +77,35 @@ export function AnswerControls({ item, answer, onChange }: { item: FollowUp; ans
           onChange={(e) => onChange({ ...a, outcome: e.target.value })}
         />
       )}
+      {!item.repeat && history.length > 0 && (
+        <div className="tiny muted">
+          So far: {history.map((d) => `${ADHERENCE_LABEL[item.log![d].a]} ${formatDay(d)}`).join(' · ')}
+        </div>
+      )}
       {a && isAdherence(a.choice) && !item.repeat && (
         <div className="stack" style={{ gap: 6 }}>
           <span className="tiny muted">Then</span>
           <div className="chips" role="group" aria-label="Then">
-            <button type="button" className="chip" aria-pressed={!a.keep} onClick={() => onChange({ ...a, keep: undefined })}>
-              Resolve: it was a one-off
+            <button type="button" className="chip" aria-pressed={then === 'close'} onClick={() => onChange({ ...a, keep: undefined, again: undefined })}>
+              Close it
             </button>
-            <button type="button" className="chip" aria-pressed={!!a.keep} onClick={() => onChange({ ...a, keep: a.keep ?? 1 })}>
+            <button type="button" className="chip" aria-pressed={then === 'again'} onClick={() => onChange({ ...a, keep: undefined, again: a.again ?? 'in-a-week' })}>
+              Check again
+            </button>
+            <button type="button" className="chip" aria-pressed={then === 'repeat'} onClick={() => onChange({ ...a, again: undefined, keep: a.keep ?? 1 })}>
               Keep reminding me
             </button>
           </div>
-          {a.keep && (
+          {then === 'again' && (
+            <div className="chips" role="group" aria-label="Check again when?">
+              {AGAIN_CHOICES.map((w) => (
+                <button key={w} type="button" className="chip" aria-pressed={a.again === w} onClick={() => onChange({ ...a, again: w })}>
+                  {WHEN_LABEL[w]}
+                </button>
+              ))}
+            </div>
+          )}
+          {then === 'repeat' && (
             <div className="chips" role="group" aria-label="How often?">
               {REPEAT_CHOICES.map((n) => (
                 <button key={n} type="button" className="chip" aria-pressed={a.keep === n} onClick={() => onChange({ ...a, keep: n })}>
@@ -82,12 +114,18 @@ export function AnswerControls({ item, answer, onChange }: { item: FollowUp; ans
               ))}
             </div>
           )}
-          {a.keep && <span className="tiny muted">It moves to your habit board until you mark it a habit.</span>}
+          <span className="tiny muted">
+            {then === 'close'
+              ? 'It moves to Closed with your answer.'
+              : then === 'again'
+                ? `Stays open. I'll ask again ${WHEN_LABEL[a.again!].toLowerCase()} and keep this answer in its history.`
+                : 'It moves to your habit board until you mark it a habit.'}
+          </span>
         </div>
       )}
       {a?.choice === 'later' && (
         <div className="chips" role="group" aria-label="Ask me again">
-          {(['tomorrow', 'this-week', 'next-week'] as When[]).map((w) => (
+          {AGAIN_CHOICES.map((w) => (
             <button key={w} type="button" className="chip" aria-pressed={a.later === w} onClick={() => onChange({ ...a, later: w })}>
               Ask {WHEN_LABEL[w].toLowerCase()}
             </button>
@@ -184,22 +222,17 @@ export function AddFollowUp({
         </button>
       ) : (
         <div className="card stack" style={{ gap: 10 }}>
-          <input
-            className="input"
+          <textarea
+            className="textarea"
+            style={{ minHeight: 88 }}
             id="followup-text"
             autoFocus
             placeholder="e.g. Call Priya and plan the trip"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                add();
-              }
-            }}
           />
           <div className="chips" role="group" aria-label="When should I ask?">
-            {(Object.keys(WHEN_LABEL) as When[]).map((w) => (
+            {AGAIN_CHOICES.map((w) => (
               <button key={w} type="button" className="chip" aria-pressed={when === w} onClick={() => setWhen(w)}>
                 {WHEN_LABEL[w]}
               </button>

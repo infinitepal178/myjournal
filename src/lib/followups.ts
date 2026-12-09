@@ -172,9 +172,14 @@ export interface Answer {
   outcome: string;
   /** For "later": when to ask again. */
   later?: When;
-  /** For a one-time commitment: keep reminding every N days instead of resolving it. */
+  /** After Full / Partial / None on a one-time commitment: keep it open and ask again then. */
+  again?: When;
+  /** After Full / Partial / None on a one-time commitment: keep reminding every N days. */
   keep?: number;
 }
+
+/** What happens after an answer, by default: Full closes it, Partial and None check again in a week. */
+export const defaultAgain = (choice: Choice): When | undefined => (choice === 'partial' || choice === 'none' ? 'in-a-week' : undefined);
 
 /** Apply one answer given on `today`. */
 export function applyAnswer(item: FollowUp, a: Answer, today: string): FollowUp {
@@ -190,10 +195,11 @@ export function applyAnswer(item: FollowUp, a: Answer, today: string): FollowUp 
       const entry: LogEntry = { a: a.choice, ...(note ? { note } : {}) };
       if (item.repeat) return logDay(item, today, entry, today);
       if (a.keep) {
-        const habit: FollowUp = { ...item, repeat: { every: a.keep, start: today }, log: { [today]: entry } };
+        const habit: FollowUp = { ...item, repeat: { every: a.keep, start: today }, log: { ...(item.log ?? {}), [today]: entry } };
         return { ...habit, due: nextOpenDay(habit, today) };
       }
-      return { ...item, status: CLOSE_AS[a.choice], outcome: note, closed: today };
+      if (a.again) return { ...item, log: { ...(item.log ?? {}), [today]: entry }, due: dueDate(today, a.again), outcome: note ?? item.outcome };
+      return { ...item, log: item.log && { ...item.log, [today]: entry }, status: CLOSE_AS[a.choice], outcome: note, closed: today };
     }
   }
 }
@@ -204,14 +210,19 @@ export function applyAnswers(items: FollowUp[], answers: Record<string, Answer>,
 
 // ---------- timing ----------
 
-export type When = 'tomorrow' | 'this-week' | 'next-week' | 'two-weeks';
+export type When = 'tomorrow' | 'in-a-week' | 'this-week' | 'next-week' | 'two-weeks' | 'next-month';
 
 export const WHEN_LABEL: Record<When, string> = {
   tomorrow: 'Tomorrow',
+  'in-a-week': 'In a week',
   'this-week': 'End of this week',
   'next-week': 'End of next week',
   'two-weeks': 'In two weeks',
+  'next-month': 'End of next month',
 };
+
+/** The choices offered for "ask me again". */
+export const AGAIN_CHOICES: When[] = ['tomorrow', 'in-a-week', 'next-week', 'next-month'];
 
 /** Sunday that ends the week containing `date`. */
 export const endOfWeek = (date: string) => weekRange(isoWeek(date).id).end;
@@ -228,6 +239,13 @@ export function dueDate(from: string, when: When): string {
       return addDays(endOfWeek(from), 7);
     case 'two-weeks':
       return addDays(from, 14);
+    case 'in-a-week':
+      return addDays(from, 7);
+    case 'next-month': {
+      const [y, m] = from.split('-').map(Number);
+      const last = new Date(Date.UTC(y, m + 1, 0)); // last day of the month after `from`'s
+      return `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, '0')}-${String(last.getUTCDate()).padStart(2, '0')}`;
+    }
   }
 }
 
@@ -307,7 +325,11 @@ export function renderFollowUpsMd(f: FollowUpFile, today?: string): string {
   }
   lines.push('', '## Open', '');
   if (!open.length) lines.push('Nothing open.');
-  for (const i of open) lines.push(`- [ ] ${i.text}${who(i)}: ask on ${formatShort(i.due)} · from ${formatShort(i.created)}${today && i.due < today ? ' · **unresolved**' : ''}`);
+  const sofar = (i: FollowUp) => {
+    const days = Object.keys(i.log ?? {}).sort();
+    return days.length ? ` · so far: ${days.map((d) => `${ADHERENCE_LABEL[i.log![d].a].toLowerCase()} ${formatDay(d)}`).join(', ')}` : '';
+  };
+  for (const i of open) lines.push(`- [ ] ${i.text}${who(i)}: ask on ${formatShort(i.due)} · from ${formatShort(i.created)}${sofar(i)}${today && i.due < today ? ' · **unresolved**' : ''}`);
   lines.push('', '## Closed', '');
   if (!closed.length) lines.push('Nothing closed yet.');
   for (const i of closed) {

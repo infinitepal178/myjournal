@@ -9,6 +9,7 @@ import type { ToastState } from '../components/ui';
 import { addDays, dateKey, formatDay, plural, weekday } from '../lib/dates';
 import {
   ADHERENCE_LABEL,
+  AGAIN_CHOICES,
   REPEAT_CHOICES,
   STATUS_LABEL,
   WHEN_LABEL,
@@ -109,7 +110,16 @@ export function Commitments({ journal, overview, onSaved, toast }: { journal: Jo
             {describeDue(f.due, today)}
           </span>
         </button>
-        {a && !open && <div className="tiny muted pending-note">Unsaved: {a.choice === 'later' ? 'ask again later' : a.choice === 'dropped' ? 'drop it' : `${ADHERENCE_LABEL[a.choice as Adherence] ?? ''}${a.keep ? `, then ${repeatLabel(a.keep).toLowerCase()}` : ''}`}</div>}
+        {a && !open && (
+          <div className="tiny muted pending-note">
+            Unsaved:{' '}
+            {a.choice === 'later'
+              ? `ask ${WHEN_LABEL[a.later ?? 'in-a-week'].toLowerCase()}`
+              : a.choice === 'dropped'
+                ? 'drop it'
+                : `${ADHERENCE_LABEL[a.choice as Adherence] ?? ''}${a.keep ? `, then ${repeatLabel(a.keep).toLowerCase()}` : a.again ? `, check again ${WHEN_LABEL[a.again].toLowerCase()}` : ', close it'}`}
+          </div>
+        )}
         {open && (
           <div className="stack commit-body">
             <div className="tiny muted">
@@ -330,7 +340,7 @@ function NewCommitment({ from, known, onAdd }: { from: string; known: string[]; 
   return (
     <div className="card strong stack">
       <h2>New commitment</h2>
-      <input id="commit-text" className="input" autoFocus placeholder="e.g. Walk 20 minutes" value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea id="commit-text" className="textarea" style={{ minHeight: 88 }} autoFocus placeholder="e.g. Walk 20 minutes" value={text} onChange={(e) => setText(e.target.value)} />
       <div className="chips" role="group" aria-label="Kind">
         <button type="button" className="chip" aria-pressed={kind === 'once'} onClick={() => setKind('once')}>
           One-time
@@ -341,7 +351,7 @@ function NewCommitment({ from, known, onAdd }: { from: string; known: string[]; 
       </div>
       <div className="chips" role="group" aria-label={kind === 'once' ? 'When should I ask?' : 'How often?'}>
         {kind === 'once'
-          ? (Object.keys(WHEN_LABEL) as When[]).map((w) => (
+          ? AGAIN_CHOICES.map((w) => (
               <button key={w} type="button" className="chip" aria-pressed={when === w} onClick={() => setWhen(w)}>
                 {WHEN_LABEL[w]}
               </button>

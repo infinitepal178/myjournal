@@ -105,9 +105,12 @@ try {
   await shot(page, '05-flow-people');
   await page.click('button:has-text("Next")');
   await page.click('button:has-text("Skip")'); // work
-  await page.fill('#notes-tomorrow', 'Reply to Priya before 10.');
-  check(await page.isChecked('#remind-tomorrow'), '"ask me tomorrow" is on by default');
-  await page.click('button:has-text("Next")');
+  check(await page.isVisible('text=What would make the next 30 days good?'), 'asks about the next 30 days');
+  await page.fill('#notes-next30', 'Run three times a week.');
+  check((await page.getAttribute('[aria-label="Check in with me"] button:has-text("In a week")', 'aria-pressed')) === 'true', 'check-in defaults to in a week');
+  await page.click('[aria-label="Check in with me"] button:has-text("End of next month")');
+  check(await page.evaluate(() => document.querySelector('#notes-next30')?.tagName === 'TEXTAREA'), '30-day answer box is multi-line');
+  await page.click('.flow-foot button:has-text("Next")');
   await page.waitForSelector('text=Looks good?');
   await shot(page, '06-flow-review');
   await page.click('button:has-text("Save to GitHub")');
@@ -115,12 +118,17 @@ try {
   check(await page.isVisible("text=I'll ask you about"), 'done screen lists the new follow-up');
   await shot(page, '07-done');
   const fu0 = JSON.parse(fake.file('.journal/followups.json') ?? '{"items":[]}').items;
-  check(fu0.length === 1 && fu0[0].id === `${today}-tomorrow` && fu0[0].due > today && fu0[0].text === 'Reply to Priya before 10.', 'tomorrow line saved as a follow-up');
-  check((fake.file('followups.md') ?? '').includes('- [ ] Reply to Priya before 10.'), 'followups.md written');
+  const endNextMonth = (() => {
+    const [y, m] = today.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m + 1, 0));
+    return d.toISOString().slice(0, 10);
+  })();
+  check(fu0.length === 1 && fu0[0].id === `${today}-next30` && fu0[0].due === endNextMonth && fu0[0].text === 'Run three times a week.', `30-day answer saved as a follow-up for ${endNextMonth}`);
+  check((fake.file('followups.md') ?? '').includes('- [ ] Run three times a week.'), 'followups.md written');
   const g = fake.file(`${dir}/gratitude.md`) ?? '';
   const l = fake.file(`${dir}/life.md`) ?? '';
   check(g.includes('1. A long call with Mum. She sounded happy.') && g.includes('3. Sam, without being asked.'), 'gratitude.md written');
-  check(/mood: 4/.test(l) && /people: \[Mum\]/.test(l) && l.includes('## Tomorrow\nReply to Priya before 10.'), 'life.md written');
+  check(/mood: 4/.test(l) && /people: \[Mum\]/.test(l) && l.includes('## Next 30 days\nRun three times a week.'), 'life.md written');
   check(/^gratitude \+ life \+ follow-ups: /.test(fake.commitMessages()[0]), `saved as one commit ("${fake.commitMessages()[0]}")`);
   check(JSON.parse(fake.file('.journal/index.json')).days[today]?.mood === 4, 'index.json updated');
 
@@ -239,6 +247,22 @@ try {
   const bed = fuFile().find((f) => f.id === 'due-2');
   check(bed?.repeat?.every === 1 && bed.log?.[today]?.a === 'partial' && bed.status === 'open', '"Keep reminding me" turns it into a daily commitment');
   check(await page.isVisible('.habit >> text=Go to bed by 11'), 'it moves to the habit board');
+  // None → stays open and asks again at the chosen time.
+  await page.click('.commit-head:has-text("Plan a weekend trip with Priya")');
+  await page.click('.commit button.chip:has-text("None")');
+  check((await page.getAttribute('[aria-label="Then"] button:has-text("Check again")', 'aria-pressed')) === 'true', 'None defaults to "Check again"');
+  await page.click('[aria-label="Check again when?"] button:has-text("End of next month")');
+  await page.fill('textarea[aria-label^="What happened"]', 'Busy weekend, moving it.');
+  await shot(page, '17a-check-again');
+  await page.click('button:has-text("Save 1 change")');
+  const tripSaved = () => fuFile().find((f) => f.text === 'Plan a weekend trip with Priya');
+  for (let i = 0; i < 50 && !tripSaved()?.log; i++) await page.waitForTimeout(100);
+  const trip = tripSaved();
+  check(trip?.status === 'open' && trip.due === endNextMonth && trip.log?.[today]?.a === 'none', `"Check again" keeps it open until ${trip?.due} with today's answer kept`);
+  await page.click('summary:has-text("Later")'); // more than 15 days away, so it's folded under Later
+  await page.click('.commit-head:has-text("Plan a weekend trip with Priya")');
+  check(await page.isVisible('.commit >> text=So far: None'), 'shows earlier answers');
+  await page.click('.commit-head:has-text("Plan a weekend trip with Priya")');
   // Tap today's square: partial → none.
   await page.click('.habit:has-text("Go to bed by 11") .cell.is-today');
   check(await page.isVisible('.habit:has-text("Go to bed by 11") .cell.is-today.c-none'), 'tapping a square cycles Full → Partial → None');
